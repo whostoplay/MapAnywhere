@@ -9,11 +9,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.dp
 import org.menagerie.tilemap.model.PropertyUpdateAction
 import org.menagerie.tilemap.model.TileMap
@@ -25,6 +27,9 @@ fun MapPropertiesView(
 ) {
     var inputWidth by remember (tileMap) { mutableStateOf(tileMap.mapWidth.toString()) }
     var inputHeight by remember (tileMap) {mutableStateOf(tileMap.mapHeight.toString())}
+
+    // Create a FocusRequester for the Width TextField
+    val widthFocusRequester = remember { FocusRequester() }
 
     Text(
         text = "Map Properties",
@@ -62,6 +67,17 @@ fun MapPropertiesView(
     }
 
     Spacer(modifier = Modifier.height(16.dp))
+
+
+    LaunchedEffect(Unit) {
+        println("Attempting to request focus for width TextField...")
+        try {
+            widthFocusRequester.requestFocus()
+            println("Successfully called requestFocus for width TextField.")
+        } catch (e: Exception) {
+            println("Error during requestFocus: ${e.message}")
+        }
+    }
 
 
 }

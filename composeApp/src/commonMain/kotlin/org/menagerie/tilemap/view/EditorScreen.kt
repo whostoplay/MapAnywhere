@@ -30,21 +30,30 @@ import androidx.compose.ui.unit.dp
 import org.menagerie.tilemap.model.EditorSelection
 import org.menagerie.tilemap.model.PropertyUpdateAction
 import org.menagerie.tilemap.model.TileMap
+import org.menagerie.tilemap.model.TileSet
+import org.menagerie.tilemap.model.Tile
+import org.menagerie.tilemap.util.ImageDropArea
 import org.menagerie.tilemap.view.toolbarViews.EditorTool
 import org.menagerie.tilemap.view.toolbarViews.PropertiesToolbar
+import kotlin.collections.minOrNull
+import kotlin.collections.toMap
 
 const val DEFAULT_TILE_PIXEL_SIZE = 32
 
 @Composable
 fun TileMapEditorView() {
+    // State for the loaded TileSet (replaces loadedPaletteImage)
+    var currentTileSet by remember { mutableStateOf<TileSet?>(null) }
+    var paletteError by remember { mutableStateOf<String?>(null) }
+    var selectedTileIdInPalette by remember { mutableStateOf<Int?>(null) }
 
     var currentTool by remember { mutableStateOf(EditorTool.PENCIL) }
-    val currentBrushId by remember {mutableStateOf(1)}
+    var currentBrushId by remember { mutableStateOf(0) }
 
-    var tileMap by remember {mutableStateOf<TileMap?>(null)}
-    var mapInitialised by remember {mutableStateOf(false)}
+    var tileMap by remember { mutableStateOf<TileMap?>(null) }
+    var mapInitialised by remember { mutableStateOf(false) }
 
-    var currentEditorSelection by remember {mutableStateOf<EditorSelection?>(null)}
+    var currentEditorSelection by remember { mutableStateOf<EditorSelection?>(null) }
 
     LaunchedEffect(tileMap) {
         tileMap?.let {
@@ -52,16 +61,16 @@ fun TileMapEditorView() {
         }
     }
 
-    val onCanvasReadyInit: (canvasSize : IntSize) -> Unit = { canvasActualSize ->
-        if(!mapInitialised) {
+    val onCanvasReadyInit: (canvasSize: IntSize) -> Unit = { canvasActualSize ->
+        if (!mapInitialised) {
             val canvasWidthPx = canvasActualSize.width
             val canvasHeightPx = canvasActualSize.height
 
-            if(canvasHeightPx > 0 && canvasWidthPx > 0) {
+            if (canvasHeightPx > 0 && canvasWidthPx > 0) {
                 val numTilesX = canvasWidthPx / DEFAULT_TILE_PIXEL_SIZE
                 val numTilesY = canvasHeightPx / DEFAULT_TILE_PIXEL_SIZE
 
-                if(numTilesY > 0 && numTilesX > 0) {
+                if (numTilesY > 0 && numTilesX > 0) {
                     tileMap = TileMap.createEmpty(
                         width = numTilesX,
                         height = numTilesY,
@@ -73,21 +82,18 @@ fun TileMapEditorView() {
         }
     }
 
-    //PROPERTY UPDATES
     val handlePropertyUpdate: (action: PropertyUpdateAction) -> Unit = { receivedAction ->
-        when(receivedAction) {
+        when (receivedAction) {
             is PropertyUpdateAction.UpdateMapSize -> {
                 val currentMapInstance = tileMap
                 if (currentMapInstance == null) {
-                    // If there's no map yet, just create an empty one
                     tileMap = TileMap.createEmpty(
                         width = receivedAction.newWidth,
                         height = receivedAction.newHeight,
                         tilePixelSize = DEFAULT_TILE_PIXEL_SIZE
                     )
                 } else {
-                    // There is an existing map, so resize it
-                    val newResizedMap = TileMap.createResized( // This now uses your updated method
+                    val newResizedMap = TileMap.createResized(
                         originalMap = currentMapInstance,
                         newWidth = receivedAction.newWidth,
                         newHeight = receivedAction.newHeight
@@ -96,81 +102,171 @@ fun TileMapEditorView() {
                 }
                 mapInitialised = true
             }
+
         }
     }
-
 
     Row(modifier = Modifier.fillMaxSize()) {
         EditorToolbar(
             currentTool = currentTool,
-            onToolSelected = { tool
-                ->
-                currentTool = tool
-            }
+            onToolSelected = { tool -> currentTool = tool }
         )
 
-        //Canvas and Palette
         Column(Modifier.fillMaxSize().weight(1f)) {
-            //Box for Canvas
-                MapCanvas(
-                    tileMap = tileMap,
-                    modifier = Modifier
-                        .weight(0.7f)
-                        .fillMaxWidth()
-                        .padding(all = 8.dp)
-                        .background(MaterialTheme.colorScheme.surfaceDim),
-                    onTilePaint = onTilePaint@{ x, y ->
-                        tileMap?.let { currentMap ->
-                            if (currentTool == EditorTool.PENCIL) {
-                                if (tileMap?.layers?.firstOrNull()
-                                        ?.getTileId(x, y) != currentBrushId
-                                ) {
-                                    tileMap = tileMap?.withTileAt(
-                                        layerIndex = 0,
-                                        x = x,
-                                        y = y,
-                                        newTileId = currentBrushId
-                                    )
-                                }
+            MapCanvas(
+                tileMap = tileMap,
+                modifier = Modifier
+                    .weight(0.7f)
+                    .fillMaxWidth()
+                    .padding(all = 8.dp)
+                    .background(MaterialTheme.colorScheme.surfaceDim),
+                onTilePaint = { x, y ->
+                    tileMap?.let { currentMap ->
+                        if (currentTool == EditorTool.PENCIL) {
+                            if (currentMap.layers.firstOrNull()?.getTileId(x,y) != currentBrushId) {
+                                tileMap = currentMap.withTileAt(
+                                    layerIndex = 0,
+                                    x = x,
+                                    y = y,
+                                    newTileId = currentBrushId
+                                )
                             }
                         }
-                    },
-                    onCanvasReady = onCanvasReadyInit,
-                )
+                    }
+                },
+                onCanvasReady = onCanvasReadyInit,
+            )
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            Box(
-                modifier = Modifier
-                    .weight(0.3f)
-                    .fillMaxWidth()
-                    .background(Color.DarkGray)
-                    .padding(8.dp),
-                contentAlignment = Alignment.Center
-            )
-            {
-                Text("Tile Palette Area", color = Color.White)
+            if (currentTileSet == null || currentTileSet?.isLoaded == false) {
+                ImageDropArea(
+                    modifier = Modifier
+                        .weight(0.3f)
+                        .fillMaxWidth()
+                        .background(Color.DarkGray)
+                        .padding(8.dp),
+                    onImageReceived = { imageBitmap, _ ->
+                        paletteError = null
+                        try {
+                            val assumedTilePixelWidth = 64
+                            val assumedTilePixelHeight = 64
+                            val cols = imageBitmap.width / assumedTilePixelWidth
+                            val rows = imageBitmap.height / assumedTilePixelHeight
+
+                            if (cols > 0 && rows > 0 &&
+                                imageBitmap.width % assumedTilePixelWidth == 0 &&
+                                imageBitmap.height % assumedTilePixelHeight == 0
+                            ) {
+                                val tilesForNewSet = mutableMapOf<Int, Tile>()
+                                var nextTileIdOffset = 0
+
+
+                                val existingTileSetsInMap = tileMap?.tileSets ?: emptyList()
+                                existingTileSetsInMap.forEach { existingTS ->
+                                    nextTileIdOffset += existingTS.totalTiles
+                                }
+                                for (r_idx in 0 until rows) {
+                                    for (c_idx in 0 until cols) {
+                                        val localTileIdInImage = r_idx * cols + c_idx
+                                        val globalTileId = nextTileIdOffset + localTileIdInImage // Make it global
+                                        tilesForNewSet[globalTileId] = Tile(
+                                            id = globalTileId, // Store the global ID
+                                            image = null,
+                                            properties = emptyMap()
+                                        )
+                                    }
+                                }
+
+                                val newTileSet = TileSet(
+                                    name = "Tileset_${existingTileSetsInMap.size}",
+                                    tileSize = IntSize(assumedTilePixelWidth, assumedTilePixelHeight),
+                                    tiles = tilesForNewSet.toMap(),
+                                    sourceImage = imageBitmap,
+                                    columns = cols,
+                                    rows = rows
+
+                                )
+
+                                currentTileSet = newTileSet
+
+                                val firstGlobalIdInNewSet = tilesForNewSet.keys.minOrNull()
+                                selectedTileIdInPalette = firstGlobalIdInNewSet
+                                currentBrushId = firstGlobalIdInNewSet ?: TileMap.EMPTY_TILE_ID
+
+
+
+                                if (tileMap == null) {
+
+                                    tileMap = TileMap.createEmpty(
+                                        width = 20,
+                                        height = 15,
+                                        tilePixelSize = DEFAULT_TILE_PIXEL_SIZE
+                                    ).copy(tileSets = listOf(newTileSet))
+                                    mapInitialised = true
+                                } else {
+                                    tileMap = tileMap?.copy(
+                                        tileSets = tileMap!!.tileSets + newTileSet
+                                    )
+                                }
+                            } else {
+                                currentTileSet = null
+
+                            }
+                        } catch (e: Exception) {
+                            currentTileSet = null
+                        }
+                    },
+                    onError = { message ->
+                        paletteError = message
+                        currentTileSet = null
+                        println("ERROR: ImageDropArea: $message")
+                    }
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = paletteError ?: "Drop Tileset Image Here (PNG)",
+                            color = if (paletteError != null) MaterialTheme.colorScheme.error else Color.White
+                        )
+                    }
+                }
+            } else {
+                currentTileSet?.let { ts ->
+                    TilePalette(
+                        currentTileSet = ts,
+                        selectedTileId = selectedTileIdInPalette,
+                        onTileSelected = { tileId ->
+                            selectedTileIdInPalette = tileId
+                            currentBrushId = tileId
+                        },
+                        modifier = Modifier
+                            .weight(0.3f)
+                            .fillMaxWidth()
+                            .padding(8.dp)
+                    )
+                }
             }
         }
+
         PropertiesToolbar(
             currentSelection = currentEditorSelection,
             onSelectionPropertyChanged = handlePropertyUpdate
         )
-    }
-
-
-
+    } // End Main Row
 }
 
 @Composable
 fun EditorToolbar(
     currentTool: EditorTool,
-    onToolSelected: (EditorTool) -> Unit) {
-
+    onToolSelected: (EditorTool) -> Unit
+) {
     Column(
         modifier = Modifier
             .fillMaxHeight()
-            .background(color = Color.DarkGray)
+            .background(MaterialTheme.colorScheme.surfaceVariant) // Slightly different background
             .padding(vertical = 8.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -190,4 +286,3 @@ fun EditorToolbar(
         }
     }
 }
-

@@ -28,8 +28,16 @@ data class TileSet(
     val name: String,
     val tileSize: IntSize,
     val tiles: Map<Int, Tile>,
-    val sourceImage: ImageBitmap? = null
-)
+    val sourceImage: ImageBitmap? = null,
+    val columns: Int,
+    val rows: Int,
+) {
+    val totalTiles: Int = rows * columns
+
+    val isLoaded: Boolean
+        get() = sourceImage != null && tileSize.width > 0 && tileSize.height > 0 && columns > 0 && rows > 0
+
+}
 
 /**
  * A single layer of the tile map (background, foreground, collision)

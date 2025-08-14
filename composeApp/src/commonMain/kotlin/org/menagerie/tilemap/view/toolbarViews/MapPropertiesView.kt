@@ -16,6 +16,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import org.menagerie.tilemap.model.PropertyUpdateAction
 import org.menagerie.tilemap.model.TileMap
@@ -30,6 +39,8 @@ fun MapPropertiesView(
 
     // Create a FocusRequester for the Width TextField
     val widthFocusRequester = remember { FocusRequester() }
+    val heightFR = remember { FocusRequester() }
+    val setNewSizeFR = remember { FocusRequester() }
 
     Text(
         text = "Map Properties",
@@ -41,15 +52,41 @@ fun MapPropertiesView(
     Text("Map Dimensions (Tiles):", style = MaterialTheme.typography.labelMedium)
     OutlinedTextField(
         value = inputWidth,
-        onValueChange = {inputWidth = it.filter { char -> char.isDigit() } },
-        label = {Text("Width")},
-        modifier = Modifier.padding(vertical = 4.dp).fillMaxWidth(),
-        )
+        onValueChange = { inputWidth = it.filter { char -> char.isDigit() } },
+        label = { Text("Width") },
+        modifier = Modifier
+            .padding(vertical = 4.dp)
+            .fillMaxWidth()
+            .focusRequester(widthFocusRequester)
+            .focusProperties {
+                previous = setNewSizeFR
+                next = heightFR
+            }
+            .onPreviewKeyEvent { event -> //Take over Tab in the text fields to move through the properties list instead
+                handleTabNavigation(
+                    event = event,
+                    previousRequester = setNewSizeFR,
+                    nextRequester = heightFR
+                )
+            },
+    )
     OutlinedTextField(
         value = inputHeight,
         onValueChange = {inputHeight = it.filter { char -> char.isDigit() } },
         label = {Text("Height")},
-        modifier = Modifier.padding(vertical = 4.dp).fillMaxWidth(),
+        modifier = Modifier.padding(vertical = 4.dp).fillMaxWidth()
+            .focusRequester(heightFR)
+            .focusProperties{
+                previous = widthFocusRequester
+                next = setNewSizeFR
+            }
+            .onPreviewKeyEvent { event ->
+                handleTabNavigation(
+                    event,
+                    widthFocusRequester,
+                    setNewSizeFR,
+                )
+            },
     )
 
     Button(
@@ -62,6 +99,11 @@ fun MapPropertiesView(
             }
         },
         modifier = Modifier.padding(top = 8.dp).fillMaxWidth()
+            .focusRequester(setNewSizeFR)
+            .focusProperties{
+                previous = heightFR
+                next = widthFocusRequester
+            }
     ) {
         Text("Resize Map")
     }
@@ -78,6 +120,20 @@ fun MapPropertiesView(
             println("Error during requestFocus: ${e.message}")
         }
     }
+}
 
-
+fun handleTabNavigation(
+    event: KeyEvent,
+    previousRequester: FocusRequester?,
+    nextRequester: FocusRequester?
+): Boolean {
+    if (event.key == Key.Tab && event.type == KeyEventType.KeyDown) {
+        if (event.isShiftPressed) {
+            previousRequester?.requestFocus()
+        } else {
+            nextRequester?.requestFocus()
+        }
+        return true // Event was handled
+    }
+    return false // Event was not Tab navigation, let others handle it
 }

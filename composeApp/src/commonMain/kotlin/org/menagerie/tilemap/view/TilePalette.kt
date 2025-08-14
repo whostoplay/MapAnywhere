@@ -51,9 +51,8 @@ fun TilePalette(
         contentAlignment = Alignment.Center
     ){
         if(currentTileSet == null) {
-            Text("Drop Tileset Image Here (PNG)")
+           //NO OP
         } else {
-
             Box(
                 modifier = Modifier
                     .aspectRatio(

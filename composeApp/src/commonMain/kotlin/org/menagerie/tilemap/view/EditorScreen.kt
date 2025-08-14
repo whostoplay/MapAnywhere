@@ -28,10 +28,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import org.menagerie.tilemap.model.EditorSelection
+import org.menagerie.tilemap.model.Platform
 import org.menagerie.tilemap.model.PropertyUpdateAction
 import org.menagerie.tilemap.model.TileMap
 import org.menagerie.tilemap.model.TileSet
 import org.menagerie.tilemap.model.Tile
+import org.menagerie.tilemap.model.getCurrentPlatform
 import org.menagerie.tilemap.util.ImageDropArea
 import org.menagerie.tilemap.view.toolbarViews.EditorTool
 import org.menagerie.tilemap.view.toolbarViews.PropertiesToolbar
@@ -228,7 +230,13 @@ fun TileMapEditorView() {
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = paletteError ?: "Drop Tileset Image Here (PNG)",
+                            text =
+                            when(getCurrentPlatform()) {
+                                Platform.Desktop -> ""
+                                Platform.Android -> "Tap to Select File (PNG)"
+                                Platform.Web -> "Click to Select File (PNG)"
+                                Platform.Unknown -> "WHATT???? (PNG)"
+                            },
                             color = if (paletteError != null) MaterialTheme.colorScheme.error else Color.White
                         )
                     }

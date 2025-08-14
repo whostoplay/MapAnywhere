@@ -45,15 +45,16 @@ actual fun ImageDropArea(
     }
 
     Box(modifier = desktopModifier) {
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            this.content()
+        }
         SwingPanel(
             factory = {
-
                 val panel = JPanel().apply {
                     isOpaque = false
                     background = Color(0, 0, 0, 0)
                 }
-
-
                 panel.dropTarget = object : DropTarget(
                     panel,
                     DnDConstants.ACTION_COPY_OR_MOVE,
@@ -140,6 +141,5 @@ actual fun ImageDropArea(
             },
             modifier = Modifier.fillMaxSize()
         )
-        content()
     }
 }

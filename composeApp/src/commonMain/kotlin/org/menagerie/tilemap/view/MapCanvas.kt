@@ -191,19 +191,19 @@ private fun DrawScope.drawTileMap(
     }
 
     // 2. Draw Grid (remains the same)
-    for (y_grid in 0..tileMap.mapHeight) {
+    for (yGrid in 0..tileMap.mapHeight) {
         drawLine(
             color = gridColor,
-            start = Offset(0f, y_grid * mapDisplayTileHeightPx),
-            end = Offset(tileMap.mapWidth * mapDisplayTileWidthPx, y_grid * mapDisplayTileHeightPx),
+            start = Offset(0f, yGrid * mapDisplayTileHeightPx),
+            end = Offset(tileMap.mapWidth * mapDisplayTileWidthPx, yGrid * mapDisplayTileHeightPx),
             strokeWidth = 1f
         )
     }
-    for (x_grid in 0..tileMap.mapWidth) {
+    for (xGrid in 0..tileMap.mapWidth) {
         drawLine(
             color = gridColor,
-            start = Offset(x_grid * mapDisplayTileWidthPx, 0f),
-            end = Offset(x_grid * mapDisplayTileWidthPx, tileMap.mapHeight * mapDisplayTileHeightPx),
+            start = Offset(xGrid * mapDisplayTileWidthPx, 0f),
+            end = Offset(xGrid * mapDisplayTileWidthPx, tileMap.mapHeight * mapDisplayTileHeightPx),
             strokeWidth = 1f
         )
     }

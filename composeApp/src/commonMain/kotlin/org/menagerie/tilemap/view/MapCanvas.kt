@@ -1,8 +1,12 @@
 package org.menagerie.tilemap.view
 
+import androidx.compose.animation.core.copy
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -13,10 +17,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -37,7 +43,12 @@ fun MapCanvas(
     var lastPaintedTileX by remember { mutableStateOf(-1) }
     var lastPaintedTileY by remember { mutableStateOf(-1) }
 
-    BoxWithConstraints(modifier = modifier) {
+    var offsetX by remember {mutableStateOf(0f)}
+    var offsetY by remember { mutableStateOf(0f) }
+
+
+
+    BoxWithConstraints(modifier = modifier.clipToBounds()) {
         LaunchedEffect(constraints.maxWidth, constraints.maxHeight) {
             val newSize = IntSize(constraints.maxWidth, constraints.maxHeight)
             if (newSize != canvasActualSize && newSize.height > 500) { // Simplified condition
@@ -49,11 +60,18 @@ fun MapCanvas(
 
         val isMapAvailable = tileMap != null
 
+        val contentWidthPx = remember(tileMap) {
+            tileMap?.let { it.mapWidth * it.tileWidthPx.toFloat() } ?: 0f
+        }
+        val contentHeightPx = remember(tileMap) {
+            tileMap?.let { it.mapHeight * it.tileHeightPx.toFloat() } ?: 0f
+        }
+
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
                 .background(backgroundColor)
-                .pointerInput(isMapAvailable) {
+                .pointerInput(isMapAvailable, offsetX, offsetY) {
                     if (!isMapAvailable) {
                         println("MapCanvas PointerInput(isMapAvailable=$isMapAvailable): tileMap is null. No gesture detection.")
                         return@pointerInput
@@ -63,12 +81,15 @@ fun MapCanvas(
                     println("MapCanvas PointerInput(isMapAvailable=$isMapAvailable): Gestures ENABLED. Using map (hash: ${gestureSetupTileMap.hashCode()}) for gesture calcs.")
 
                     detectDragGestures(
-                        onDragStart = { offset ->
+                        onDragStart = { dragStartOffset ->
                             lastPaintedTileX = -1
                             lastPaintedTileY = -1
 
-                            val tileX = (offset.x / gestureSetupTileMap.tileWidthPx).toInt()
-                            val tileY = (offset.y / gestureSetupTileMap.tileHeightPx).toInt()
+                            val mapX = dragStartOffset.x - offsetX
+                            val mapY = dragStartOffset.y - offsetY
+
+                            val tileX = (mapX / gestureSetupTileMap.tileWidthPx).toInt()
+                            val tileY = (mapY / gestureSetupTileMap.tileHeightPx).toInt()
 
                             if (tileX in 0 until gestureSetupTileMap.mapWidth &&
                                 tileY in 0 until gestureSetupTileMap.mapHeight) {
@@ -79,8 +100,12 @@ fun MapCanvas(
                             }
                         },
                         onDrag = { change, _ ->
-                            val tileX = (change.position.x / gestureSetupTileMap.tileWidthPx).toInt()
-                            val tileY = (change.position.y / gestureSetupTileMap.tileHeightPx).toInt()
+
+                            val mapX = change.position.x - offsetX
+                            val mapY = change.position.y - offsetY
+
+                            val tileX = (mapX / gestureSetupTileMap.tileWidthPx).toInt()
+                            val tileY = (mapY / gestureSetupTileMap.tileHeightPx).toInt()
 
                             if (tileX in 0 until gestureSetupTileMap.mapWidth &&
                                 tileY in 0 until gestureSetupTileMap.mapHeight) {
@@ -104,9 +129,47 @@ fun MapCanvas(
                         }
                     )
                 }
+                .scrollable(
+                    orientation = Orientation.Horizontal,
+                    enabled = isMapAvailable,
+                    state = rememberScrollableState { delta ->
+                        if (contentWidthPx > constraints.maxWidth) { // Only scroll if content is wider
+                            offsetX = (offsetX - delta).coerceIn(
+                                minimumValue = -(contentWidthPx - constraints.maxWidth).coerceAtLeast(0f),
+                                maximumValue = 0f
+                            )
+                        }
+                        delta
+                    }
+                )
+                .scrollable(
+                    orientation = Orientation.Vertical,
+                    enabled = isMapAvailable,
+                    state = rememberScrollableState { delta ->
+                        if (contentHeightPx > constraints.maxHeight) { // Only scroll if content is taller
+                            offsetY = (offsetY - delta).coerceIn(
+                                minimumValue = -(contentHeightPx - constraints.maxHeight).coerceAtLeast(0f),
+                                maximumValue = 0f
+                            )
+                        }
+                        delta
+                    }
+                )
         ) {
             tileMap?.let { currentDrawingTileMap ->
-                drawTileMap(currentDrawingTileMap, gridColor)
+                // --- NEW: Apply translation ---
+                translate(left = offsetX, top = offsetY) {
+                    // --- MODIFICATION NEEDED inside drawTileMap for culling ---
+                    drawTileMap(
+                        tileMap = currentDrawingTileMap,
+                        gridColor = gridColor,
+                        // --- NEW: Pass visible bounds for culling ---
+                        canvasWidth = size.width, // Visible canvas width
+                        canvasHeight = size.height, // Visible canvas height
+                        currentOffsetX = offsetX,
+                        currentOffsetY = offsetY
+                    )
+                }
             }
         }
     }
@@ -114,16 +177,34 @@ fun MapCanvas(
 
 private fun DrawScope.drawTileMap(
     tileMap: TileMap,
-    gridColor: Color
+    gridColor: Color,
+    canvasWidth: Float,
+    canvasHeight: Float,
+    currentOffsetX: Float,
+    currentOffsetY: Float,
 ) {
     val mapDisplayTileWidthPx = tileMap.tileWidthPx.toFloat()
     val mapDisplayTileHeightPx = tileMap.tileHeightPx.toFloat()
+    val firstVisibleTileX = ((-currentOffsetX) / mapDisplayTileWidthPx).toInt().coerceAtLeast(0)
+    val firstVisibleTileY = ((-currentOffsetY) / mapDisplayTileHeightPx).toInt().coerceAtLeast(0)
 
-    // 1. Draw Tiles for each layer
+    // Number of tiles that can fit on screen +1 for partial tiles
+    val numVisibleTilesX = (canvasWidth / mapDisplayTileWidthPx).toInt() + 1
+    val numVisibleTilesY = (canvasHeight / mapDisplayTileHeightPx).toInt() + 1
+
+    val lastVisibleTileX = (firstVisibleTileX + numVisibleTilesX).coerceAtMost(tileMap.mapWidth - 1)
+    val lastVisibleTileY = (firstVisibleTileY + numVisibleTilesY).coerceAtMost(tileMap.mapHeight - 1)
+
+
+    // 1. Draw Tiles for each layer (Iterate only over visible tiles)
     tileMap.layers.forEach { layer ->
         if (layer.isVisible) {
-            for (y in 0 until layer.height) {
-                for (x in 0 until layer.width) {
+            // --- MODIFIED: Loop over visible range ---
+            for (y in firstVisibleTileY..lastVisibleTileY) {
+                if (y < 0 || y >= layer.height) continue // Boundary check for layer dimensions
+                for (x in firstVisibleTileX..lastVisibleTileX) {
+                    if (x < 0 || x >= layer.width) continue // Boundary check
+
                     val tileIdToDraw = layer.getTileId(x, y)
 
                     if (tileIdToDraw == null || tileIdToDraw == TileMap.EMPTY_TILE_ID) {
@@ -138,14 +219,11 @@ private fun DrawScope.drawTileMap(
 
                     if (sourceTileSetAndTile != null) {
                         val tileSetToUse = sourceTileSetAndTile.first
-
                         if (tileSetToUse.isLoaded && tileSetToUse.sourceImage != null) {
                             val tileSetImage = tileSetToUse.sourceImage
-
                             val srcTileWidth = tileSetToUse.tileSize.width
                             val srcTileHeight = tileSetToUse.tileSize.height
                             val columnsInTileSet = tileSetToUse.columns
-
                             val srcRectX = (tileIdToDraw % columnsInTileSet) * srcTileWidth
                             val srcRectY = (tileIdToDraw / columnsInTileSet) * srcTileHeight
 
@@ -165,8 +243,6 @@ private fun DrawScope.drawTileMap(
                             drawnFromTileSet = true
                         }
                     }
-
-                    // Fallback to colored rectangle if not drawn from TileSet
                     if (!drawnFromTileSet) {
                         val tileColor = when (tileIdToDraw % 5) {
                             0 -> Color.Blue
@@ -174,15 +250,16 @@ private fun DrawScope.drawTileMap(
                             2 -> Color.Red
                             3 -> Color.Yellow
                             else -> Color.Magenta
-                        }.copy(alpha = 0.5f) // Slightly more alpha for fallback
+                        }.copy(alpha = 0.5f)
                         drawRect(
                             color = tileColor,
                             topLeft = Offset(x * mapDisplayTileWidthPx, y * mapDisplayTileHeightPx),
                             size = Size(mapDisplayTileWidthPx, mapDisplayTileHeightPx)
                         )
-                        // Log if a tile ID was expected to be found but wasn't
-                        if (tileMap.tileSets.isNotEmpty()) {
-                            println("MapCanvas: Tile ID $tileIdToDraw at ($x, $y) not found in any of TileMap's ${tileMap.tileSets.size} TileSets. Drew fallback color.")
+                        if (sourceTileSetAndTile == null && tileMap.tileSets.isNotEmpty()) {
+                            // println("MapCanvas: Tile ID $tileIdToDraw at ($x, $y) not found in any TileSet. Drew fallback color.")
+                        } else if (sourceTileSetAndTile != null && (sourceTileSetAndTile.first.sourceImage == null || !sourceTileSetAndTile.first.isLoaded)) {
+                            // println("MapCanvas: Tile ID $tileIdToDraw at ($x, $y) found in TileSet '${sourceTileSetAndTile.first.name}' but image not loaded. Drew fallback color.")
                         }
                     }
                 }
@@ -190,16 +267,18 @@ private fun DrawScope.drawTileMap(
         }
     }
 
-    // 2. Draw Grid (remains the same)
-    for (yGrid in 0..tileMap.mapHeight) {
+    // 2. Draw Grid (Also needs to consider only visible grid lines or draw the full grid translated)
+    // For simplicity, drawing the full grid translated is easier to start with.
+    // For optimization, you'd calculate visible grid lines too.
+    for (yGrid in 0..tileMap.mapHeight) { // Or firstVisibleTileY .. lastVisibleTileY for grid
         drawLine(
             color = gridColor,
-            start = Offset(0f, yGrid * mapDisplayTileHeightPx),
+            start = Offset(0f, yGrid * mapDisplayTileHeightPx), // These are map coordinates
             end = Offset(tileMap.mapWidth * mapDisplayTileWidthPx, yGrid * mapDisplayTileHeightPx),
             strokeWidth = 1f
         )
     }
-    for (xGrid in 0..tileMap.mapWidth) {
+    for (xGrid in 0..tileMap.mapWidth) { // Or firstVisibleTileX .. lastVisibleTileX for grid
         drawLine(
             color = gridColor,
             start = Offset(xGrid * mapDisplayTileWidthPx, 0f),

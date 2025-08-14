@@ -2,6 +2,7 @@ package org.menagerie.tilemap.view
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -47,7 +49,8 @@ fun TilePalette(
     Box(
         modifier = modifier
             .border(1.dp, MaterialTheme.colorScheme.outline)
-            .padding(4.dp),
+            .padding(4.dp)
+            .background(color = Color.DarkGray),
         contentAlignment = Alignment.Center
     ){
         if(currentTileSet == null) {

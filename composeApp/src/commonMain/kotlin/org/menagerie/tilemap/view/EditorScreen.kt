@@ -113,7 +113,6 @@ fun TileMapEditorView() {
             currentTool = currentTool,
             onToolSelected = { tool -> currentTool = tool }
         )
-
         Column(Modifier.fillMaxSize().weight(1f)) {
             MapCanvas(
                 tileMap = tileMap,

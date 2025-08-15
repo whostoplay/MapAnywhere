@@ -55,10 +55,10 @@ actual fun Modifier.mapGestureHandler(
         }
     }
 
-    return Modifier.pointerInput(isEnabled, inputMode) {
+    return Modifier.pointerInput(inputMode) {
         awaitEachGesture {
             var currentGestureMode by mutableStateOf(GestureMode.None)
-            var activePointerId: Any? = null
+            var activePointerId: Any?
             var isDraggingForDraw = false
 
             val firstDown = awaitFirstDown(requireUnconsumed = true)
@@ -132,7 +132,6 @@ actual fun Modifier.mapGestureHandler(
                     changes.fastForEach { it.consume() }
                 }
             }
-            isDraggingForDraw = false
         }
     }
 }

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-// import androidx.compose.foundation.layout.width // Not strictly needed here with weights
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -21,18 +20,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.menagerie.tilemap.model.PropertyUpdateAction
 import org.menagerie.tilemap.model.TileSet
-// For Android logging:
-// import android.util.Log
 
-// A simple logging facade for multiplatform (optional, you can just use println)
 object Logger {
     fun d(tag: String, message: String) {
-        println("D/$tag: $message") // For JVM/Desktop/Web
-        // android.util.Log.d(tag, message) // For Android
+        println("D/$tag: $message")
     }
     fun w(tag: String, message: String) {
-        println("W/$tag: $message") // For JVM/Desktop/Web
-        // android.util.Log.w(tag, message) // For Android
+        println("W/$tag: $message")
     }
 }
 
@@ -54,14 +48,12 @@ fun TileSetPropertiesView(
     }
     var parseError by remember { mutableStateOf<String?>(null) }
 
-    // This LaunchedEffect will re-initialize the input fields if the tileSet instance
-    // or its specific properties (like tileSize) change from an external update
-    // (e.g., after successful re-processing in TileMapEditorView).
+
     LaunchedEffect(tileSet.name, tileSet.tileSize) {
         Logger.d("TileSetPropertiesView", "TileSet changed or tileSize updated for ${tileSet.name}. Updating input fields.")
         tileWidthInput = tileSet.tileSize.width.toString()
         tileHeightInput = tileSet.tileSize.height.toString()
-        parseError = null // Clear any previous error when the tileset context changes
+        parseError = null
     }
 
     Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -79,12 +71,12 @@ fun TileSetPropertiesView(
                 value = tileWidthInput,
                 onValueChange = {
                     tileWidthInput = it.filter { char -> char.isDigit() }
-                    parseError = null // Clear error on input change
+                    parseError = null
                 },
                 label = { Text("Width") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
-                isError = parseError != null, // Show error state on this field too
+                isError = parseError != null,
                 modifier = Modifier.weight(1f).padding(end = 4.dp)
             )
             Text("x", modifier = Modifier.padding(horizontal = 4.dp))
@@ -92,12 +84,12 @@ fun TileSetPropertiesView(
                 value = tileHeightInput,
                 onValueChange = {
                     tileHeightInput = it.filter { char -> char.isDigit() }
-                    parseError = null // Clear error on input change
+                    parseError = null
                 },
                 label = { Text("Height") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
-                isError = parseError != null, // Show error state on this field too
+                isError = parseError != null,
                 modifier = Modifier.weight(1f).padding(start = 4.dp)
             )
         }
@@ -123,7 +115,7 @@ fun TileSetPropertiesView(
                     Logger.d("TileSetPropertiesView", "Attempting to update dimensions for ${tileSet.name} to ${newWidth}x${newHeight}")
                     onPropertyChanged(
                         PropertyUpdateAction.UpdateTileSetDimensions(
-                            tileSetId = tileSet.name, // Ensure tileSet.name is a unique identifier
+                            tileSetId = tileSet.name,
                             newTileWidth = newWidth,
                             newTileHeight = newHeight
                         )

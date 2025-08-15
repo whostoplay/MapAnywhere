@@ -116,7 +116,6 @@ actual fun ImageDropArea(
                                             }
                                         }
                                     } else {
-                                        // Ensure onError is called on the main thread if it updates UI
                                         CoroutineScope(Dispatchers.Main).launch {
                                             onError("No PNG file found in drop.")
                                         }

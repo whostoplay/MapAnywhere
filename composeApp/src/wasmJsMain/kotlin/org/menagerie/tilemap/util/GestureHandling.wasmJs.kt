@@ -1,4 +1,4 @@
-package org.menagerie.tilemap.util // Match expect package
+package org.menagerie.tilemap.util
 
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.forEachGesture
@@ -8,11 +8,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.*
 import kotlinx.browser.document
-import org.menagerie.tilemap.view.InputMode // Ensure this is accessible
+import org.menagerie.tilemap.view.InputMode
 import org.w3c.dom.AddEventListenerOptions
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.events.Event
-// import org.w3c.dom.events.MouseEvent // For explicit cast if needed
+import org.w3c.dom.events.MouseEvent
 import org.w3c.dom.events.WheelEvent
 
 private var _nextWebCanvasId = 0
@@ -29,7 +29,7 @@ private class JsDragContext(
 @Composable
 actual fun Modifier.mapGestureHandler(
     onPan: (panDelta: Offset) -> Unit,
-    onZoom: (zoomFactor: Float, focalPoint: Offset) -> Unit, // Not used by wheel on web
+    onZoom: (zoomFactor: Float, focalPoint: Offset) -> Unit,
     onDrawStart: (canvasPosition: Offset) -> Unit,
     onDraw: (canvasPosition: Offset) -> Unit,
     onDrawEnd: () -> Unit,
@@ -43,7 +43,6 @@ actual fun Modifier.mapGestureHandler(
     getCanvasHeight: () -> Float
 ): Modifier {
     val latestOnPan by rememberUpdatedState(onPan)
-    val latestOnZoom by rememberUpdatedState(onZoom) // Kept for API consistency
     val latestOnDrawStart by rememberUpdatedState(onDrawStart)
     val latestOnDraw by rememberUpdatedState(onDraw)
     val latestOnDrawEnd by rememberUpdatedState(onDrawEnd)
@@ -67,12 +66,12 @@ actual fun Modifier.mapGestureHandler(
 
                 if (currentInputMode == InputMode.Mouse) {
                     if (eventButtons.isPrimaryPressed) {
-                        actionDefiningButton = PointerButton.Primary    // DRAWING
+                        actionDefiningButton = PointerButton.Primary
                     } else if (eventButtons.isSecondaryPressed) {
-                        actionDefiningButton = PointerButton.Secondary  // PANNING
+                        actionDefiningButton = PointerButton.Secondary
                     }
                 } else if (currentInputMode == InputMode.Touch) {
-                    actionDefiningButton = PointerButton.Primary // Touch defaults to PAN
+                    actionDefiningButton = PointerButton.Primary
                 }
 
                 if (actionDefiningButton != null) {
@@ -93,7 +92,7 @@ actual fun Modifier.mapGestureHandler(
                         if (activeChange != null) {
                             latestOnPointerMove(activeChange.position)
 
-                            if (!activeChange.pressed) { // Pointer released
+                            if (!activeChange.pressed) {
                                 if (dragContext.dragButton == PointerButton.Primary && currentInputMode == InputMode.Mouse) {
                                     latestOnDrawEnd()
                                 }
@@ -110,9 +109,9 @@ actual fun Modifier.mapGestureHandler(
                                 val delta = currentPosition - dragContext.lastPosition
 
                                 if (dragContext.dragButton == PointerButton.Primary) {
-                                    if (currentInputMode == InputMode.Mouse) { // DRAWING with Left Mouse
+                                    if (currentInputMode == InputMode.Mouse) {
                                         latestOnDraw(currentPosition)
-                                    } else if (currentInputMode == InputMode.Touch) { // PANNING with Touch
+                                    } else if (currentInputMode == InputMode.Touch) {
                                         if (delta.getDistanceSquared() > 0.01f) latestOnPan(delta)
                                     }
                                 } else if (dragContext.dragButton == PointerButton.Secondary && currentInputMode == InputMode.Mouse) { // PANNING with Right Mouse
@@ -135,7 +134,7 @@ actual fun Modifier.mapGestureHandler(
                             } else {
                                 activeChange.consume()
                             }
-                        } else { // Active pointer ID no longer present
+                        } else {
                             if (dragContext.activePointerId != null) {
                                 if (dragContext.dragButton == PointerButton.Primary && currentInputMode == InputMode.Mouse) {
                                     latestOnDrawEnd()
@@ -163,7 +162,7 @@ actual fun Modifier.mapGestureHandler(
         } else {
 
             val wheelHandler: (Event) -> Unit = wheelHandler@{ ev ->
-                ev.preventDefault() // Prevent default browser scroll
+                ev.preventDefault()
                 ev.stopPropagation()
 
                 val wheelEvent = ev as WheelEvent
@@ -174,13 +173,12 @@ actual fun Modifier.mapGestureHandler(
 
                 if (currentInputMode == InputMode.Mouse) {
                     val scrollMultiplier = when (wheelEvent.deltaMode) {
-                        WheelEvent.DOM_DELTA_LINE -> 30f // Adjust as needed
-                        // CORRECTED HERE: Use 'element' which is in scope
-                        WheelEvent.DOM_DELTA_PAGE -> element.clientHeight.toFloat() // Scroll by approx one page height
-                        else -> 1.5f // Pixel mode, adjust for sensitivity
+                        WheelEvent.DOM_DELTA_LINE -> 30f
+                        WheelEvent.DOM_DELTA_PAGE -> element.clientHeight.toFloat()
+                        else -> 1.5f
                     }
 
-                    var dx = 0f
+                    var dx: Float
                     var dy = 0f
 
                     if (wheelEvent.shiftKey) {
@@ -200,7 +198,7 @@ actual fun Modifier.mapGestureHandler(
 
             val mouseMoveHandler: (Event) -> Unit = mouseMoveHandler@{ ev ->
                 if (!latestIsEnabled) return@mouseMoveHandler
-                val mouseEvent = ev as org.w3c.dom.events.MouseEvent
+                val mouseEvent = ev as MouseEvent
                 latestOnPointerMove(Offset(mouseEvent.offsetX.toFloat(), mouseEvent.offsetY.toFloat()))
             }
 

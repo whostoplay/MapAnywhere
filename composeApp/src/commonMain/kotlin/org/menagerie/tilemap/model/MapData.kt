@@ -82,7 +82,6 @@ data class TileMap(
     companion object {
         const val EMPTY_TILE_ID = -1
 
-        //Create an empty map with a default layer
         fun createEmpty(
             width: Int,
             height: Int,
@@ -113,16 +112,13 @@ data class TileMap(
 
             for (originalLayer in originalMap.layers) {
 
-                //Create New Grid
                 val newLayerTileIds = MutableList(newHeight) {
                     MutableList(newWidth) { EMPTY_TILE_ID }
                 }
 
-                //Find Copy Area
                 val copyWidth = min(originalLayer.width, newWidth)
                 val copyHeight = min(originalLayer.height, newHeight)
 
-                //Copy to new Grid
                 for (y in 0 until copyHeight){
                     for (x in 0 until copyWidth){
                         newLayerTileIds[y][x] = originalLayer.getTileId(x, y)?: EMPTY_TILE_ID
@@ -159,24 +155,20 @@ data class TileMap(
 
     fun withTileAt(layerIndex: Int, x: Int, y: Int, newTileId: Int): TileMap {
         if (layerIndex < 0 || layerIndex >= this.layers.size) {
-            println("Warning: Invalid layer index $layerIndex")
             return this
         }
 
         val targetLayer = this.layers[layerIndex]
 
         if (y < 0 || y >= targetLayer.height || x < 0 || x >= targetLayer.width) {
-            println("Warning: Tile coordinates ($x, $y) out of bounds for layer '${targetLayer.name}'")
             return this
         }
 
-        // Create a new list of rows (inner lists) with the modification
         val newTileIdsForLayer = targetLayer.tileIds.mapIndexed { rowIndex, row ->
             if (rowIndex == y) {
-                // For the target row, create a new list with the updated tile ID
                 row.toMutableList().apply { this[x] = newTileId }.toList()
             } else {
-                row // Keep other rows as they are (their list identity is preserved)
+                row
             }
         }
 
@@ -184,9 +176,9 @@ data class TileMap(
 
         val updatedLayers = this.layers.toMutableList().apply {
             this[layerIndex] = updatedLayer
-        }.toList() // Create a new list of layers
+        }.toList()
 
-        return this.copy(layers = updatedLayers) // Create a new TileMap
+        return this.copy(layers = updatedLayers)
     }
 
 

@@ -1,9 +1,9 @@
-package org.menagerie.tilemap.util // Your existing package
+package org.menagerie.tilemap.util
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import org.menagerie.tilemap.view.InputMode // Assuming InputMode is accessible here
+import org.menagerie.tilemap.view.InputMode
 
 @Composable
 expect fun Modifier.mapGestureHandler(
@@ -15,8 +15,6 @@ expect fun Modifier.mapGestureHandler(
     onPointerMove: (canvasPosition: Offset) -> Unit, // For updating cursor position for web wheel
     inputMode: InputMode,
     isEnabled: Boolean,
-    // Provide lambdas for current state needed by handlers, especially for web's DisposableEffect
-    // These help avoid passing the entire TileMap or ViewState, keeping the handler focused.
     getCurrentViewOffsetX: () -> Float,
     getCurrentViewOffsetY: () -> Float,
     getCurrentViewZoom: () -> Float,

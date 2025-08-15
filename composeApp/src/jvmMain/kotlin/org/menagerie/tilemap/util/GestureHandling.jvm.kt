@@ -8,7 +8,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.PointerButton // Ensure this is androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -21,7 +21,6 @@ import kotlinx.coroutines.coroutineScope
 import org.menagerie.tilemap.view.InputMode
 
 private class DesktopDragContext(
-    var activePointerId: PointerId? = null,
     var currentDragButton: PointerButton? = null,
     var lastKnownPointerPosition: Offset = Offset.Zero
 )
@@ -92,8 +91,8 @@ actual fun Modifier.mapGestureHandler(
                             val scrollDelta = scrollChange.scrollDelta
                             val panSensitivity = 20f
 
-                            val isShiftPressed = initialEvent.keyboardModifiers?.isShiftPressed == true
-                            val isCtrlPressed = initialEvent.keyboardModifiers?.isCtrlPressed == true
+                            val isShiftPressed = initialEvent.keyboardModifiers.isShiftPressed
+                            val isCtrlPressed = initialEvent.keyboardModifiers.isCtrlPressed
                             var consumed = false
 
                             if (isCtrlPressed && scrollDelta.y != 0f) {
@@ -134,9 +133,9 @@ actual fun Modifier.mapGestureHandler(
                             dragContext.currentDragButton = PointerButton.Primary
                             latestOnDrawStart(screenToWorld(initialChange.position))
                             initialChange.consume()
-                        } else if (buttonPressed == PointerButton.Tertiary) { // CORRECTED HERE
+                        } else if (buttonPressed == PointerButton.Tertiary) {
                             isDraggingForPanByMiddleMouse = true
-                            dragContext.currentDragButton = PointerButton.Tertiary // CORRECTED HERE
+                            dragContext.currentDragButton = PointerButton.Tertiary
                             initialChange.consume()
                         } else {
                             latestOnPointerMove(screenToWorld(initialChange.position))
@@ -175,7 +174,6 @@ actual fun Modifier.mapGestureHandler(
                         }
                     }
                     dragContext.currentDragButton = null
-                    currentPointerId = null
                 }
             }
         }

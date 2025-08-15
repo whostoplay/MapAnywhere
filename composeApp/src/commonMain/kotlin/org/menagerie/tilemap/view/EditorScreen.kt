@@ -124,7 +124,9 @@ fun TileMapEditorView() {
                 onTilePaint = { x, y ->
                     tileMap?.let { currentMap ->
                         if (currentTool == EditorTool.PENCIL) {
-                            if (currentMap.layers.firstOrNull()?.getTileId(x,y) != currentBrushId) {
+                            if (currentMap.layers.firstOrNull()
+                                    ?.getTileId(x, y) != currentBrushId
+                            ) {
                                 tileMap = currentMap.withTileAt(
                                     layerIndex = 0,
                                     x = x,
@@ -136,6 +138,9 @@ fun TileMapEditorView() {
                     }
                 },
                 onCanvasReady = onCanvasReadyInit,
+                backgroundColor =  MaterialTheme.colorScheme.background,
+                gridColor = MaterialTheme.colorScheme.onBackground,
+                inputMode = if(getCurrentPlatform() == Platform.Android) InputMode.Touch else InputMode.Mouse,
             )
 
             Spacer(modifier = Modifier.height(8.dp))

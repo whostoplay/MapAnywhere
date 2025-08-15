@@ -68,6 +68,57 @@ data class MapLayer(
         return tileIds.getOrNull(y)?.getOrNull(x)
     }
 }
+fun MapLayer.withTilesAt(
+    changes: List<Triple<Int, Int, Int>> // List of (x, y, newTileId)
+): MapLayer {
+    if (changes.isEmpty()) {
+        return this
+    }
+
+    // Group changes by row index (y) to process each row efficiently
+    val changesByRow = changes.groupBy { it.second /* y */ }
+
+    // Create a mutable copy of the outer list of rows
+    val newTileRows = this.tileIds.toMutableList()
+    var actualChangesMade = false
+
+    for ((rowIndex, rowChanges) in changesByRow) {
+        if (rowIndex < 0 || rowIndex >= this.height) {
+            // Invalid row index in changes, skip
+            // You might want to log this or handle it differently
+            continue
+        }
+
+        // Get the original row
+        val originalRow = this.tileIds[rowIndex]
+        // Create a mutable copy of the current row
+        val newRow = originalRow.toMutableList()
+        var rowModified = false
+
+        for ((x, _, newTileId) in rowChanges) { // y is rowIndex, we only need x and newTileId here
+            if (x < 0 || x >= originalRow.size) {
+                // Invalid column index in changes, skip
+                continue
+            }
+            if (newRow[x] != newTileId) {
+                newRow[x] = newTileId
+                rowModified = true
+                actualChangesMade = true
+            }
+        }
+
+        if (rowModified) {
+            // If the row was modified, replace it in our mutable list of rows
+            newTileRows[rowIndex] = newRow.toList() // Convert back to immutable List for the new MapLayer
+        }
+    }
+
+    return if (actualChangesMade) {
+        this.copy(tileIds = newTileRows.toList()) // Convert outer list back to immutable List
+    } else {
+        this // No actual changes needed (e.g., all target tiles already had the new ID)
+    }
+}
 
 /**
  * The Entire Tile Map
@@ -86,6 +137,7 @@ data class TileMap(
     val tileHeightPx: Int,
     val layers: List<MapLayer>,
     val tileSets: List<TileSet> = emptyList(),
+    val tileShape: TileShape,
     val properties: Map<String, Any> = emptyMap()
 ) {
     companion object {
@@ -108,7 +160,8 @@ data class TileMap(
                 mapHeight = height,
                 tileHeightPx = tilePixelSize,
                 tileWidthPx = tilePixelSize,
-                layers = listOf(emptyLayer)
+                layers = listOf(emptyLayer),
+                tileShape = TileShape.SQUARE,
             )
         }
 
@@ -190,5 +243,18 @@ data class TileMap(
         return this.copy(layers = updatedLayers)
     }
 
+    fun withTilesAt(
+        layerIndex: Int,
+        changes: List<Triple<Int, Int, Int>> // List of (x, y, newTileId)
+    ): TileMap {
+        if (changes.isEmpty()) return this
+        if (layerIndex < 0 || layerIndex >= layers.size) return this // Or throw
 
+        val targetLayer = layers[layerIndex]
+        val updatedLayer = targetLayer.withTilesAt(changes) // Delegate to MapLayer
+
+        val newLayers = layers.toMutableList()
+        newLayers[layerIndex] = updatedLayer
+        return this.copy(layers = newLayers.toList())
+    }
 }

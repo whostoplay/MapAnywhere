@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-// import kotlinx.coroutines.launch // Not explicitly used in updateProperty, but fine to keep
+
 import org.menagerie.tilemap.view.DEFAULT_MAP_HEIGHT_TILES
 import org.menagerie.tilemap.view.DEFAULT_MAP_WIDTH_TILES
 import org.menagerie.tilemap.view.DEFAULT_NEW_TILESET_TILE_HEIGHT
@@ -24,7 +24,6 @@ data class TileMapEditorUiState(
     val currentTool: EditorTool = EditorTool.PENCIL,
     val currentBrushId: Int = TileMap.EMPTY_TILE_ID,
     val tileMap: TileMap? = null,
-    // mapInitialised can be derived from tileMap != null
     val currentEditorSelection: EditorSelection? = null,
     val newTileSetAssumedWidth: Int = DEFAULT_NEW_TILESET_TILE_WIDTH,
     val newTileSetAssumedHeight: Int = DEFAULT_NEW_TILESET_TILE_HEIGHT
@@ -70,6 +69,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
         val currentTool = _uiState.value.currentTool
         val brushId = _uiState.value.currentBrushId // Current brush/tile selected in palette
         val layerIndex = 0 // TODO: Make layer selectable
+        val newTileId = _uiState.value.currentBrushId
 
         currentMap.layers.getOrNull(layerIndex)?.let { layer ->
             when (currentTool) {
@@ -101,6 +101,71 @@ class TileMapEditorViewModel : PlatformViewModel() {
                                     currentTool = EditorTool.PENCIL
                                 )
                             }
+                        }
+                    }
+                }
+
+                EditorTool.BUCKET -> {
+                    currentMap.layers.getOrNull(layerIndex)?.let { layer ->
+                        val startGridX = x
+                        val startGridY = y
+                        val targetTileId = layer.getTileId(startGridX, startGridY) // ID of the tile clicked
+
+                        // Can't fill with the same tile or fill an empty area with empty
+                        if (targetTileId == newTileId || (targetTileId == TileMap.EMPTY_TILE_ID && newTileId == TileMap.EMPTY_TILE_ID)) {
+                            return@let // Or provide feedback
+                        }
+                        // Don't fill if target is null (out of bounds, though getTileIdAtGrid should handle this)
+                        if (targetTileId == null) {
+                            return@let
+                        }
+
+
+                        // --- Flood Fill Algorithm (BFS) ---
+                        val queue: MutableList<Pair<Int, Int>> = ArrayDeque()
+                        val visited = mutableSetOf<Pair<Int, Int>>()
+                        val tilesToChange = mutableListOf<Pair<Int, Int>>() // Store coordinates to change
+
+                        queue.add(Pair(startGridX, startGridY))
+                        visited.add(Pair(startGridX, startGridY))
+
+                        while (queue.isNotEmpty()) {
+                            val (currentX, currentY) = queue.removeFirst()
+
+                            // Check if current tile matches the target ID
+                            // Need to re-fetch in case a previous operation in a batch modified it,
+                            // though for simple BFS this layer.getTileIdAtGrid is fine.
+                            val currentTileValue = layer.getTileId(currentX, currentY)
+
+                            if (currentTileValue == targetTileId) {
+                                tilesToChange.add(Pair(currentX, currentY))
+
+                                // Get neighbors (adapt for hexagonal later if needed)
+                                // For now, 4-way for square/rect grids
+                                val neighbors = getNeighbors(currentX, currentY, currentMap.mapWidth, currentMap.mapHeight, currentMap.tileShape)
+
+                                for (neighbor in neighbors) {
+                                    if (!visited.contains(neighbor) &&
+                                        neighbor.first >= 0 && neighbor.first < currentMap.mapWidth &&
+                                        neighbor.second >= 0 && neighbor.second < currentMap.mapHeight) {
+
+                                        // Check if neighbor also matches the targetTileId BEFORE adding to queue
+                                        val neighborTileId = layer.getTileId(neighbor.first, neighbor.second)
+                                        if (neighborTileId == targetTileId) {
+                                            visited.add(neighbor)
+                                            queue.add(neighbor)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (tilesToChange.isNotEmpty()) {
+                            val changesForMap = tilesToChange.map { (tileX, tileY) ->
+                                Triple(tileX, tileY, newTileId)
+                            }
+                            val updatedMap = currentMap.withTilesAt(layerIndex, changesForMap)
+                            _uiState.update { it.copy(tileMap = updatedMap) }
                         }
                     }
                 }
@@ -350,3 +415,26 @@ class TileMapEditorViewModel : PlatformViewModel() {
     }
 }
 
+private fun getNeighbors(
+    x: Int, y: Int,
+    gridWidth: Int, gridHeight: Int,
+    orientation: TileShape // Needed for future hex support
+): List<Pair<Int, Int>> {
+    val neighbors = mutableListOf<Pair<Int, Int>>()
+
+    // Basic 4-way for Square/Rect
+    // TODO: Adapt for Hexagonal grids (6 neighbors, different offsets)
+    when (orientation) {
+        TileShape.SQUARE, TileShape.RECTANGLE -> {
+            neighbors.add(Pair(x + 1, y)) // Right
+            neighbors.add(Pair(x - 1, y)) // Left
+            neighbors.add(Pair(x, y + 1)) // Down
+            neighbors.add(Pair(x, y - 1)) // Up
+        }
+    }
+
+    // Filter out-of-bounds, though the BFS loop also checks
+    return neighbors.filter { (nx, ny) ->
+        nx >= 0 && nx < gridWidth && ny >= 0 && ny < gridHeight
+    }
+}

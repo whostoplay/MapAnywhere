@@ -77,7 +77,6 @@ actual fun Modifier.mapGestureHandler(
                     if (currentGestureMode == GestureMode.Drawing) {
                         onDrawEnd()
                     }
-                    currentGestureMode = GestureMode.None
                     break
                 }
 
@@ -88,7 +87,7 @@ actual fun Modifier.mapGestureHandler(
                     if (oldGestureMode == GestureMode.Drawing) {
                         onDrawEnd()
                     }
-                } else if (activePointers.size == 1) {
+                } else {
                     if (oldGestureMode == GestureMode.Transforming) {
                         currentGestureMode = GestureMode.None
                     } else if (currentGestureMode != GestureMode.Drawing) {
@@ -127,10 +126,9 @@ actual fun Modifier.mapGestureHandler(
                         currentDrawingPointer.consume()
                     } else {
                         onDrawEnd()
-                        currentGestureMode = GestureMode.None
                         break
                     }
-                } else if (currentGestureMode == GestureMode.None) {
+                } else {
                     changes.fastForEach { it.consume() }
                 }
             }

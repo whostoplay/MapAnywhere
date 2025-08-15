@@ -442,7 +442,3 @@ fun EditorToolbar(
     }
 }
 
-// Dummy getCurrentPlatform() - replace with your actual implementation
-enum class Platform { Desktop, Android, Web, Unknown }
-@Composable fun getCurrentPlatform(): Platform { return Platform.Desktop }
-

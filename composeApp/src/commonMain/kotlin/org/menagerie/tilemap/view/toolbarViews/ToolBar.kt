@@ -51,5 +51,13 @@ fun EditorActionToolbar(
                 tint = if (currentTool == EditorTool.PENCIL) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        IconButton(onClick = { onToolSelected(EditorTool.ERASER) }) {
+            Icon(
+                imageVector = Icons.Filled.Create,
+                contentDescription = "Eraser Tool",
+                tint = if (currentTool == EditorTool.ERASER) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }

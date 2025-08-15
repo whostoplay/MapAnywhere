@@ -67,15 +67,26 @@ class TileMapEditorViewModel : PlatformViewModel() { // Extend your KMP ViewMode
     fun paintTile(x: Int, y: Int) {
         val currentMap = _uiState.value.tileMap ?: return
         val currentTool = _uiState.value.currentTool
-        val brushId = _uiState.value.currentBrushId
+        val brushId = _uiState.value.currentBrushId // Current brush/tile selected in palette
+        val layerIndex = 0 // TODO: Make layer selectable
 
-        if (currentTool == EditorTool.PENCIL && brushId != TileMap.EMPTY_TILE_ID) {
-            val layerIndex = 0 // TODO: Make layer selectable (this logic would also move to ViewModel)
-            currentMap.layers.getOrNull(layerIndex)?.let { layer ->
-                if (layer.getTileId(x, y) != brushId) {
-                    val updatedMap = currentMap.withTileAt(layerIndex, x, y, brushId)
-                    _uiState.update { it.copy(tileMap = updatedMap) }
+        currentMap.layers.getOrNull(layerIndex)?.let { layer ->
+            when (currentTool) {
+                EditorTool.PENCIL -> {
+                    // Only paint if a valid brush is selected and different from the current tile
+                    if (brushId != TileMap.EMPTY_TILE_ID && layer.getTileId(x, y) != brushId) {
+                        val updatedMap = currentMap.withTileAt(layerIndex, x, y, brushId)
+                        _uiState.update { it.copy(tileMap = updatedMap) }
+                    }
                 }
+                EditorTool.ERASER -> {
+                    // Only erase if the tile is not already empty
+                    if (layer.getTileId(x, y) != TileMap.EMPTY_TILE_ID) {
+                        val updatedMap = currentMap.withTileAt(layerIndex, x, y, TileMap.EMPTY_TILE_ID)
+                        _uiState.update { it.copy(tileMap = updatedMap) }
+                    }
+                }
+                // Add other tools here in the future if needed
             }
         }
     }

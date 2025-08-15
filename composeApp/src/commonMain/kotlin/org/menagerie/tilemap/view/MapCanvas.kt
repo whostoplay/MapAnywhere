@@ -1,9 +1,8 @@
 package org.menagerie.tilemap.view
 
-// Assuming all necessary imports from your "works until resize" version are here
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -19,7 +18,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Canvas as ComposeCanvas
+import androidx.compose.ui.graphics.Canvas as ComposeCanvasInternal
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
@@ -28,10 +27,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import org.menagerie.tilemap.model.TileMap
 import org.menagerie.tilemap.util.mapGestureHandler
-// If you added snapshotFlow and collectLatest for the resize-handling LaunchedEffect,
-// they might not be strictly needed if we are only using the original LaunchedEffect here.
-// import kotlinx.coroutines.flow.snapshotFlow
-// import kotlinx.coroutines.flow.collectLatest
 
 enum class InputMode {
     Touch,
@@ -48,6 +43,7 @@ fun MapCanvas(
     gridColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
     inputMode: InputMode,
 ) {
+    var lastReportedCanvasActualSize by remember { mutableStateOf(IntSize.Zero) }
     var lastPaintedTileX by remember { mutableStateOf(-1) }
     var lastPaintedTileY by remember { mutableStateOf(-1) }
 
@@ -59,174 +55,105 @@ fun MapCanvas(
         val currentWidthPx = constraints.maxWidth.toFloat()
         val currentHeightPx = constraints.maxHeight.toFloat()
 
-        // --- THIS BLOCK IS UNTOUCHED AS PER YOUR INSTRUCTION ---
-        // (Taken from the "works until resize" version or your specific request)
         LaunchedEffect(constraints.maxWidth, constraints.maxHeight) {
             val newSize = IntSize(constraints.maxWidth, constraints.maxHeight)
-            if (newSize.width > 400 && newSize.height > 400) { // Ensure valid size
+            if (newSize.width > 0 && newSize.height > 0 && newSize != lastReportedCanvasActualSize) {
+                lastReportedCanvasActualSize = newSize
                 onCanvasReady?.invoke(newSize)
             }
         }
-        // --- END OF UNTOUCHED BLOCK ---
-
-        // NOTE: The resize-handling LaunchedEffect that was added in the
-        // "this works until you resize the map, and then it zooms to bottom right"
-        // attempt is NOT included here, as we are focusing on the "always kinda pans to the right"
-        // issue first, using the "works until resize" version as the base.
 
         val isMapAvailable = tileMap != null
 
+        val currentTileMapState = tileMap
+        val currentViewZoomState = viewZoomLevel
+        val currentViewOffsetXState = viewOffsetX
+        val currentViewOffsetYState = viewOffsetY
+        val currentGridColorState = gridColor
+        val currentBackgroundColorState = backgroundColor
+
+        val zoomedContentWidth = remember(currentTileMapState, currentViewZoomState) {
+            currentTileMapState?.let { it.mapWidth * it.tileWidthPx * currentViewZoomState } ?: 0f
+        }
+        val zoomedContentHeight = remember(currentTileMapState, currentViewZoomState) {
+            currentTileMapState?.let { it.mapHeight * it.tileHeightPx * currentViewZoomState } ?: 0f
+        }
+
         val handlePan: (Offset) -> Unit = handlePan@{ delta ->
-            if (tileMap == null || viewZoomLevel <= 0f) return@handlePan
-
-            val currentContentWidth = tileMap.mapWidth * tileMap.tileWidthPx * viewZoomLevel
-            val currentContentHeight = tileMap.mapHeight * tileMap.tileHeightPx * viewZoomLevel
-
-            val minPanX: Float
-            val maxPanX: Float
-            if (currentContentWidth < currentWidthPx) {
-                minPanX = 0f
-                maxPanX = (currentWidthPx - currentContentWidth).coerceAtLeast(0f)
-            } else {
-                minPanX = currentWidthPx - currentContentWidth
-                maxPanX = 0f
-            }
-
-            val minPanY: Float
-            val maxPanY: Float
-            if (currentContentHeight < currentHeightPx) {
-                minPanY = 0f
-                maxPanY = (currentHeightPx - currentContentHeight).coerceAtLeast(0f)
-            } else {
-                minPanY = currentHeightPx - currentContentHeight
-                maxPanY = 0f
-            }
-
+            if (currentTileMapState == null) return@handlePan
+            val minPanX = if (zoomedContentWidth < currentWidthPx) 0f else (currentWidthPx - zoomedContentWidth)
+            val maxPanX = if (zoomedContentWidth < currentWidthPx) (currentWidthPx - zoomedContentWidth).coerceAtLeast(0f) else 0f
+            val minPanY = if (zoomedContentHeight < currentHeightPx) 0f else (currentHeightPx - zoomedContentHeight)
+            val maxPanY = if (zoomedContentHeight < currentHeightPx) (currentHeightPx - zoomedContentHeight).coerceAtLeast(0f) else 0f
             viewOffsetX = (viewOffsetX + delta.x).coerceIn(minPanX, maxPanX)
             viewOffsetY = (viewOffsetY + delta.y).coerceIn(minPanY, maxPanY)
         }
 
-        val handleZoom: (Float, Offset) -> Unit = handleZoom@{ zoomFactor, focalPoint ->
-            if (tileMap == null) return@handleZoom
-
+        val handleZoom: (Float, Offset) -> Unit = handleZoom@{ factor, focalPoint ->
+            if (currentTileMapState == null) return@handleZoom
             val oldZoom = viewZoomLevel
-            // val newZoomTarget = viewZoomLevel * zoomFactor // Intermediate step for clarity if needed
-            val newZoom = (viewZoomLevel * zoomFactor).coerceIn(0.1f, 10f)
+            val newZoom = (viewZoomLevel * factor).coerceIn(0.1f, 10f)
+            if (newZoom == oldZoom) return@handleZoom
 
+            // focalPoint is a raw screen coordinate from the gesture handler
+            val mapFocalX = (focalPoint.x - viewOffsetX) / oldZoom
+            val mapFocalY = (focalPoint.y - viewOffsetY) / oldZoom
 
-            if (newZoom == oldZoom) {
-                println("Zoom: No change in zoom level (Old: $oldZoom, New Attempt: ${viewZoomLevel * zoomFactor}, Coerced New: $newZoom)")
-                return@handleZoom
-            }
+            val tentativeOffsetX = focalPoint.x - (mapFocalX * newZoom)
+            val tentativeOffsetY = focalPoint.y - (mapFocalY * newZoom)
 
-            val screenFocalX = focalPoint.x
-            val screenFocalY = focalPoint.y
+            val newZoomedContentWidth = currentTileMapState.mapWidth * currentTileMapState.tileWidthPx * newZoom
+            val newZoomedContentHeight = currentTileMapState.mapHeight * currentTileMapState.tileHeightPx * newZoom
 
-            val mapContentFocalX = (screenFocalX - viewOffsetX) / oldZoom
-            val mapContentFocalY = (screenFocalY - viewOffsetY) / oldZoom
-
-            val tentativeViewOffsetX = screenFocalX - (mapContentFocalX * newZoom)
-            val tentativeViewOffsetY = screenFocalY - (mapContentFocalY * newZoom)
-
-            // --- Logging Block Start ---
-            println("--- Zoom Event ---")
-            println("Factor: $zoomFactor, ScreenFocal: ($screenFocalX, $screenFocalY)")
-            println("OldZoom: $oldZoom, NewZoomAttempt: ${viewZoomLevel * zoomFactor}, NewZoomFinal: $newZoom")
-            println("CurrentViewOffset: ($viewOffsetX, $viewOffsetY)")
-            println("MapContentFocal (calculated): ($mapContentFocalX, $mapContentFocalY)")
-            println("TentativeViewOffset (pre-coercion): ($tentativeViewOffsetX, $tentativeViewOffsetY)")
-            // --- Logging Block End ---
-
-            val oldViewOffsetXForLog = viewOffsetX // Capture before update for comparison
-            val oldViewOffsetYForLog = viewOffsetY // Capture before update for comparison
-
-            viewZoomLevel = newZoom // Update zoom level state *first*
-
-            val newContentWidth = tileMap.mapWidth * tileMap.tileWidthPx * viewZoomLevel
-            val newContentHeight = tileMap.mapHeight * tileMap.tileHeightPx * viewZoomLevel
-
-            val minPanX: Float
-            val maxPanX: Float
-            if (newContentWidth < currentWidthPx) {
-                minPanX = 0f
-                maxPanX = (currentWidthPx - newContentWidth).coerceAtLeast(0f)
+            val finalNewOffsetX = if (newZoomedContentWidth < currentWidthPx) {
+                tentativeOffsetX.coerceIn(0f, (currentWidthPx - newZoomedContentWidth).coerceAtLeast(0f))
             } else {
-                minPanX = currentWidthPx - newContentWidth
-                maxPanX = 0f
+                tentativeOffsetX.coerceIn((currentWidthPx - newZoomedContentWidth), 0f)
             }
-
-            val minPanY: Float
-            val maxPanY: Float
-            if (newContentHeight < currentHeightPx) {
-                minPanY = 0f
-                maxPanY = (currentHeightPx - newContentHeight).coerceAtLeast(0f)
+            val finalNewOffsetY = if (newZoomedContentHeight < currentHeightPx) {
+                tentativeOffsetY.coerceIn(0f, (currentHeightPx - newZoomedContentHeight).coerceAtLeast(0f))
             } else {
-                minPanY = currentHeightPx - newContentHeight
-                maxPanY = 0f
+                tentativeOffsetY.coerceIn((currentHeightPx - newZoomedContentHeight), 0f)
             }
-
-            val finalViewOffsetX = tentativeViewOffsetX.coerceIn(minPanX, maxPanX)
-            val finalViewOffsetY = tentativeViewOffsetY.coerceIn(minPanY, maxPanY)
-
-            // --- Logging Block 2 Start ---
-            println("CanvasDims: ($currentWidthPx x $currentHeightPx)")
-            println("NewContentDims (after zoom $newZoom): ($newContentWidth x $newContentHeight)")
-            println("PanBounds X: [$minPanX, $maxPanX], Y: [$minPanY, $maxPanY]")
-            println("FinalViewOffset: ($finalViewOffsetX, $finalViewOffsetY) <-- Tentative was ($tentativeViewOffsetX, $tentativeViewOffsetY)")
-            println("    OffsetChange X: ${finalViewOffsetX - oldViewOffsetXForLog}, Y: ${finalViewOffsetY - oldViewOffsetYForLog}")
-
-            if (zoomFactor > 1.0f) { // Zooming IN
-                if (finalViewOffsetX > oldViewOffsetXForLog + 0.001f) { // Added small tolerance for float comparison
-                    println("    DRIFT_CHECK (Zoom IN): OffsetX became more positive (content left, view right). Delta: ${finalViewOffsetX - oldViewOffsetXForLog}")
-                } else if (finalViewOffsetX < oldViewOffsetXForLog - 0.001f) {
-                    println("    DRIFT_CHECK (Zoom IN): OffsetX became more negative (content right, view left). Delta: ${finalViewOffsetX - oldViewOffsetXForLog}")
-                } else {
-                    println("    DRIFT_CHECK (Zoom IN): OffsetX mostly stable.")
-                }
-            } else if (zoomFactor < 1.0f) { // Zooming OUT
-                if (finalViewOffsetX > oldViewOffsetXForLog + 0.001f) {
-                    println("    DRIFT_CHECK (Zoom OUT): OffsetX became more positive. Delta: ${finalViewOffsetX - oldViewOffsetXForLog}")
-                } else if (finalViewOffsetX < oldViewOffsetXForLog - 0.001f) {
-                    println("    DRIFT_CHECK (Zoom OUT): OffsetX became more negative. Delta: ${finalViewOffsetX - oldViewOffsetXForLog}")
-                } else {
-                    println("    DRIFT_CHECK (Zoom OUT): OffsetX mostly stable.")
-                }
-            }
-            println("--- End Zoom Event ---")
-            // --- Logging Block 2 End ---
-
-            viewOffsetX = finalViewOffsetX
-            viewOffsetY = finalViewOffsetY
+            viewOffsetX = finalNewOffsetX
+            viewOffsetY = finalNewOffsetY
+            viewZoomLevel = newZoom
         }
 
-        val canvasToMapCoordinates: (Offset) -> Pair<Int, Int>? = { screenPos ->
-            tileMap?.let { tm ->
-                if (tm.tileWidthPx <= 0 || tm.tileHeightPx <= 0 || viewZoomLevel <= 0f) {
+        // *** THIS IS THE CORRECTED FUNCTION ***
+        val canvasToMapCoordinates: (Offset) -> Pair<Int, Int>? = canvasToMapCoordinates@{ mapWorldPos ->
+            // mapWorldPos is received from mapGestureHandler's screenToWorld,
+            // so it's ALREADY in map content coordinates (independent of screen pan/zoom).
+            currentTileMapState?.let { tm ->
+                if (tm.tileWidthPx <= 0 || tm.tileHeightPx <= 0) { // No need to check viewZoomLevel here
+                    return@canvasToMapCoordinates null
+                }
+                // Directly use mapWorldPos to find tile coordinates
+                val tileX = (mapWorldPos.x / tm.tileWidthPx).toInt()
+                val tileY = (mapWorldPos.y / tm.tileHeightPx).toInt()
+
+                if (tileX in 0 until tm.mapWidth && tileY in 0 until tm.mapHeight) {
+                    Pair(tileX, tileY)
+                } else {
+                    // println("MapCanvas canvasToMapCoordinates: Mapped $mapWorldPos to out-of-bounds tile ($tileX, $tileY)")
                     null
-                } else {
-                    val contentX = (screenPos.x - viewOffsetX) / viewZoomLevel
-                    val contentY = (screenPos.y - viewOffsetY) / viewZoomLevel
-                    val tileX = (contentX / tm.tileWidthPx).toInt()
-                    val tileY = (contentY / tm.tileHeightPx).toInt()
-                    if (tileX in 0 until tm.mapWidth && tileY in 0 until tm.mapHeight) {
-                        Pair(tileX, tileY)
-                    } else {
-                        null
-                    }
                 }
             }
         }
 
-        val handleDrawStart: (Offset) -> Unit = { screenPosition ->
-            canvasToMapCoordinates(screenPosition)?.let { (tileX, tileY) ->
+        val handleDrawStart: (Offset) -> Unit = { mapWorldPosition -> // Parameter name changed for clarity
+            // mapWorldPosition is from mapGestureHandler, already transformed by screenToWorld
+            // println("MapCanvas handleDrawStart: mapWorldPos: $mapWorldPosition")
+            canvasToMapCoordinates(mapWorldPosition)?.let { (tileX, tileY) ->
+                // println("MapCanvas handleDrawStart: Mapped to tile: ($tileX, $tileY)")
                 onTilePaint(tileX, tileY)
                 lastPaintedTileX = tileX
                 lastPaintedTileY = tileY
             }
         }
 
-        val handleDraw: (Offset) -> Unit = { screenPosition ->
-            canvasToMapCoordinates(screenPosition)?.let { (tileX, tileY) ->
+        val handleDraw: (Offset) -> Unit = { mapWorldPosition -> // Parameter name changed for clarity
+            canvasToMapCoordinates(mapWorldPosition)?.let { (tileX, tileY) ->
                 if (tileX != lastPaintedTileX || tileY != lastPaintedTileY) {
                     onTilePaint(tileX, tileY)
                     lastPaintedTileX = tileX
@@ -243,10 +170,10 @@ fun MapCanvas(
         val gestureHandlerModifier = Modifier.mapGestureHandler(
             onPan = handlePan,
             onZoom = handleZoom,
-            onDrawStart = handleDrawStart,
-            onDraw = handleDraw,
+            onDrawStart = handleDrawStart, // Receives map world coordinates
+            onDraw = handleDraw,           // Receives map world coordinates
             onDrawEnd = handleDrawEnd,
-            onPointerMove = { /* Placeholder */ },
+            onPointerMove = { /* mapWorldPos -> latestOnPointerMove(mapWorldPos) if needed */ },
             inputMode = inputMode,
             isEnabled = isMapAvailable,
             getCurrentViewOffsetX = { viewOffsetX },
@@ -256,126 +183,131 @@ fun MapCanvas(
             getCanvasHeight = { currentHeightPx }
         )
 
-        val currentTileMapState = tileMap
-        val currentViewZoomState = viewZoomLevel
-        val currentViewOffsetXState = viewOffsetX
-        val currentViewOffsetYState = viewOffsetY
-
-        Canvas(
+        Spacer(
             modifier = Modifier
                 .fillMaxSize()
-                .background(backgroundColor)
+                .background(currentBackgroundColorState)
                 .then(gestureHandlerModifier)
                 .drawWithCache {
-                    var cachedImageBitmap: ImageBitmap? = null
-                    var cachedForTileMap: TileMap? = null
-                    var cachedForSize: IntSize = IntSize.Zero
-                    var cachedForZoom: Float = 0f
-                    var cachedForOffsetX: Float = Float.NaN
-                    var cachedForOffsetY: Float = Float.NaN
+                    val tileMapData = currentTileMapState
+                    val zoom = currentViewZoomState // Screen zoom
+                    val offsetX = currentViewOffsetXState // Screen offset
+                    val offsetY = currentViewOffsetYState // Screen offset
+                    val gridColorData = currentGridColorState
+                    val cacheDrawSize = IntSize(constraints.maxWidth, constraints.maxHeight)
+
+                    var cachedBitmapHolder by mutableStateOf<Pair<ImageBitmap, Triple<IntSize, TileMap?, Color>>?>(null)
 
                     onDrawWithContent {
-                        if (currentWidthPx <= 0f || currentHeightPx <= 0f) {
+                        if (cacheDrawSize.width <= 0 || cacheDrawSize.height <= 0) {
                             drawContent()
                             return@onDrawWithContent
                         }
 
-                        val canvasSize = IntSize(currentWidthPx.toInt(), currentHeightPx.toInt())
+                        val currentBitmapParams = Triple(cacheDrawSize, tileMapData, gridColorData)
+                        var rebuildReason = ""
 
-                        val needsRebuild = cachedImageBitmap == null ||
-                                cachedForTileMap !== currentTileMapState ||
-                                cachedForSize != canvasSize ||
-                                cachedForZoom != currentViewZoomState ||
-                                cachedForOffsetX != currentViewOffsetXState ||
-                                cachedForOffsetY != currentViewOffsetYState
+                        val needsRebuild = when {
+                            cachedBitmapHolder == null -> {
+                                rebuildReason = "initial_creation"
+                                true
+                            }
+                            cachedBitmapHolder!!.second.first != cacheDrawSize -> {
+                                rebuildReason = "size_changed (old: ${cachedBitmapHolder!!.second.first}, new: $cacheDrawSize)"
+                                true
+                            }
+                            cachedBitmapHolder!!.second.second !== tileMapData -> {
+                                rebuildReason = "tilemap_instance_changed"
+                                true
+                            }
+                            cachedBitmapHolder!!.second.third != gridColorData -> {
+                                rebuildReason = "grid_color_changed"
+                                true
+                            }
+                            // The bitmap is specific to the current pan/zoom, which are 'offsetX', 'offsetY', 'zoom'.
+                            // drawWithCache automatically re-runs its block if these external states change.
+                            // So, an explicit check for offsetX/Y/zoom against cached values isn't strictly necessary
+                            // for triggering a *re-evaluation* of the drawWithCache block.
+                            // The important part is that the bitmap *content* is generated using the *current* offsetX/Y/zoom.
+                            else -> false
+                        }
 
+                        val activeBitmap: ImageBitmap
                         if (needsRebuild) {
-                            val newCacheBitmap = ImageBitmap(
-                                width = canvasSize.width.coerceAtLeast(1),
-                                height = canvasSize.height.coerceAtLeast(1)
-                            )
-                            val canvasDrawScope = CanvasDrawScope()
+                            if (rebuildReason.isNotEmpty()) {
+                                println("MapCanvas: Rebuilding cached bitmap. Reason: $rebuildReason. Size: $cacheDrawSize Zoom: $zoom Offset: ($offsetX, $offsetY)")
+                            } else {
+                                // This case implies one of the states (zoom, offsetX, offsetY) captured by drawWithCache changed.
+                                println("MapCanvas: Rebuilding cached bitmap (state change). Size: $cacheDrawSize Zoom: $zoom Offset: ($offsetX, $offsetY)")
+                            }
 
-                            canvasDrawScope.draw(
-                                density = this,
-                                layoutDirection = this.layoutDirection,
-                                canvas = ComposeCanvas(newCacheBitmap),
-                                size = Size(canvasSize.width.toFloat(), canvasSize.height.toFloat())
-                            ) {
-                                drawRect(backgroundColor)
-                                currentTileMapState?.let { tm ->
-                                    translate(left = currentViewOffsetXState, top = currentViewOffsetYState) {
-                                        scale(scale = currentViewZoomState, pivot = Offset.Zero) {
-                                            val visibleWorldWidth = currentWidthPx / currentViewZoomState
-                                            val visibleWorldHeight = currentHeightPx / currentViewZoomState
+                            if (tileMapData != null && cacheDrawSize.width > 0 && cacheDrawSize.height > 0) {
+                                val newBitmap = ImageBitmap(cacheDrawSize.width, cacheDrawSize.height)
+                                val canvasDrawScope = CanvasDrawScope()
+                                canvasDrawScope.draw(
+                                    density = this,
+                                    layoutDirection = this.layoutDirection,
+                                    canvas = ComposeCanvasInternal(newBitmap),
+                                    size = Size(cacheDrawSize.width.toFloat(), cacheDrawSize.height.toFloat())
+                                ) {
+                                    translate(left = offsetX, top = offsetY) { // Apply screen pan
+                                        scale(scale = zoom, pivot = Offset.Zero) { // Apply screen zoom
+                                            val contentWidthToDraw = cacheDrawSize.width / zoom
+                                            val contentHeightToDraw = cacheDrawSize.height / zoom
                                             drawFullTileMapInternal(
-                                                tileMap = tm,
-                                                gridColor = gridColor,
-                                                canvasWidth = visibleWorldWidth,
-                                                canvasHeight = visibleWorldHeight,
-                                                currentViewOffsetX = 0f,
-                                                currentViewOffsetY = 0f,
-                                                currentViewZoom = 1.0f,
-                                                screenZoom = currentViewZoomState
+                                                tileMap = tileMapData,
+                                                gridColor = gridColorData,
+                                                canvasWidth = contentWidthToDraw,
+                                                canvasHeight = contentHeightToDraw,
+                                                currentViewZoom = zoom // Pass screen zoom for grid
                                             )
                                         }
                                     }
                                 }
+                                activeBitmap = newBitmap
+                                cachedBitmapHolder = Pair(activeBitmap, currentBitmapParams)
+                            } else {
+                                activeBitmap = ImageBitmap(1, 1) // Fallback for no data
+                                cachedBitmapHolder = null
                             }
-                            cachedImageBitmap = newCacheBitmap
-                            cachedForTileMap = currentTileMapState
-                            cachedForSize = canvasSize
-                            cachedForZoom = currentViewZoomState
-                            cachedForOffsetX = currentViewOffsetXState
-                            cachedForOffsetY = currentViewOffsetYState
+                        } else {
+                            activeBitmap = cachedBitmapHolder!!.first
                         }
 
-                        cachedImageBitmap?.let {
-                            drawImage(it, topLeft = Offset.Zero)
+                        if (activeBitmap.width > 0 && activeBitmap.height > 0) {
+                            drawImage(activeBitmap)
                         }
                         drawContent()
                     }
                 }
-        ) { /* OnDraw is managed by drawWithCache */ }
+        )
     }
 }
-
-// --- Helper Drawing Functions ---
-// (drawFullTileMapInternal, drawMapTileInternal, drawTileFallbackInternal, drawMapGridInternal)
-// These should be appended here from your "works until resize" version.
-// They are assumed to be unchanged for this specific logging test.
 
 private fun DrawScope.drawFullTileMapInternal(
     tileMap: TileMap,
     gridColor: Color,
-    canvasWidth: Float,
-    canvasHeight: Float,
-    currentViewOffsetX: Float,
-    currentViewOffsetY: Float,
-    currentViewZoom: Float,
-    screenZoom: Float
+    canvasWidth: Float, // Unzoomed map content width to draw
+    canvasHeight: Float, // Unzoomed map content height to draw
+    // currentViewOffsetX/Y are not strictly needed here for tile placement anymore
+    // as the external translate/scale handles positioning the entire block of content.
+    // currentViewZoom is needed for grid line thickness.
+    currentViewZoom: Float
 ) {
     val tileWidthWorld = tileMap.tileWidthPx.toFloat()
     val tileHeightWorld = tileMap.tileHeightPx.toFloat()
 
-    if (tileWidthWorld <= 0 || tileHeightWorld <= 0 || currentViewZoom <= 0f || currentViewZoom.isNaN() || currentViewZoom.isInfinite()) {
+    if (tileWidthWorld <= 0f || tileHeightWorld <= 0f) {
         return
     }
 
-    val visibleMapRectLeft = 0f
-    val visibleMapRectTop = 0f
-    val visibleMapRectRight = canvasWidth
-    val visibleMapRectBottom = canvasHeight
-
-    val firstVisibleTileX = (visibleMapRectLeft / tileWidthWorld).toInt().coerceAtLeast(0)
-    val firstVisibleTileY = (visibleMapRectTop / tileHeightWorld).toInt().coerceAtLeast(0)
-
+    val firstVisibleTileX = 0
+    val firstVisibleTileY = 0
     val maxTileX = (tileMap.mapWidth - 1).coerceAtLeast(0)
     val maxTileY = (tileMap.mapHeight - 1).coerceAtLeast(0)
 
-    val bufferTiles = 1
-    val lastVisibleTileX = ((visibleMapRectRight / tileWidthWorld).toInt() + bufferTiles).coerceAtMost(maxTileX)
-    val lastVisibleTileY = ((visibleMapRectBottom / tileHeightWorld).toInt() + bufferTiles).coerceAtMost(maxTileY)
+    val lastVisibleTileX = ((canvasWidth / tileWidthWorld).toInt() + 1).coerceAtMost(maxTileX)
+    val lastVisibleTileY = ((canvasHeight / tileHeightWorld).toInt() + 1).coerceAtMost(maxTileY)
 
     if (firstVisibleTileX > lastVisibleTileX || firstVisibleTileY > lastVisibleTileY) {
         return
@@ -386,9 +318,9 @@ private fun DrawScope.drawFullTileMapInternal(
     tileMap.layers.forEach { layer ->
         if (layer.isVisible) {
             for (y in firstVisibleTileY..lastVisibleTileY) {
-                if (y !in 0 until layer.height) continue
+                if (y !in 0 until layer.height || y > maxTileY) continue
                 for (x in firstVisibleTileX..lastVisibleTileX) {
-                    if (x !in 0 until layer.width) continue
+                    if (x !in 0 until layer.width || x > maxTileX) continue
                     val tileIdToDraw = layer.getTileId(x, y)
                     if (tileIdToDraw == TileMap.EMPTY_TILE_ID) continue
                     drawMapTileInternal(
@@ -412,7 +344,7 @@ private fun DrawScope.drawFullTileMapInternal(
         tileWidthWorld = tileWidthWorld,
         tileHeightWorld = tileHeightWorld,
         gridColor = gridColor,
-        currentScreenZoom = screenZoom
+        currentViewZoom = currentViewZoom
     )
 }
 
@@ -425,24 +357,15 @@ private fun DrawScope.drawMapTileInternal(
     tileHeightWorld: Float
 ) {
     if (tileId == null || tileId == TileMap.EMPTY_TILE_ID) return
-
     val dstLeft = mapX * tileWidthWorld
     val dstTop = mapY * tileHeightWorld
-    val specificTileData = tileSetToUse?.tiles?.get(tileId)
-
-    if (specificTileData?.image != null) {
-        drawImage(
-            image = specificTileData.image,
-            dstOffset = IntOffset(dstLeft.toInt(), dstTop.toInt()),
-            dstSize = IntSize(tileWidthWorld.toInt(), tileHeightWorld.toInt())
-        )
-    } else if (tileSetToUse != null && tileSetToUse.isLoaded && tileSetToUse.sourceImage != null) {
-        val tileSetImage = tileSetToUse.sourceImage!!
+    if (tileSetToUse != null && tileSetToUse.isLoaded && tileSetToUse.sourceImage != null) {
+        val tileSetImage = tileSetToUse.sourceImage
         val srcTileWidth = tileSetToUse.tileSize.width
         val srcTileHeight = tileSetToUse.tileSize.height
         val columnsInTileSet = tileSetToUse.columns
         val localTileId = tileId
-        if (localTileId < 0 || localTileId >= tileSetToUse.totalTiles || columnsInTileSet <= 0) {
+        if (localTileId < 0 || localTileId >= tileSetToUse.totalTiles) {
             drawTileFallbackInternal(dstLeft, dstTop, tileWidthWorld, tileHeightWorld, tileId)
             return
         }
@@ -486,32 +409,35 @@ private fun DrawScope.drawMapGridInternal(
     tileWidthWorld: Float,
     tileHeightWorld: Float,
     gridColor: Color,
-    currentScreenZoom: Float
+    currentViewZoom: Float
 ) {
     val gridStartX = firstVisibleTileX * tileWidthWorld
     val gridStartY = firstVisibleTileY * tileHeightWorld
     val gridEndX = (lastVisibleTileX + 1) * tileWidthWorld
     val gridEndY = (lastVisibleTileY + 1) * tileHeightWorld
-    val gridStrokeWidth = (1f / currentScreenZoom).coerceAtLeast(0.1f).coerceAtMost(1.5f)
-
+    val gridStrokeWidth = (1f / currentViewZoom).coerceAtLeast(0.2f).coerceAtMost(1f)
     if (lastVisibleTileY >= firstVisibleTileY) {
         for (yGrid in firstVisibleTileY..(lastVisibleTileY + 1)) {
+            val lineY = yGrid * tileHeightWorld
             drawLine(
                 color = gridColor,
-                start = Offset(gridStartX, yGrid * tileHeightWorld),
-                end = Offset(gridEndX, yGrid * tileHeightWorld),
+                start = Offset(gridStartX, lineY),
+                end = Offset(gridEndX, lineY),
                 strokeWidth = gridStrokeWidth
             )
         }
     }
     if (lastVisibleTileX >= firstVisibleTileX) {
         for (xGrid in firstVisibleTileX..(lastVisibleTileX + 1)) {
+            val lineX = xGrid * tileWidthWorld
             drawLine(
                 color = gridColor,
-                start = Offset(xGrid * tileWidthWorld, gridStartY),
-                end = Offset(xGrid * tileWidthWorld, gridEndY),
+                start = Offset(lineX, gridStartY),
+                end = Offset(lineX, gridEndY),
                 strokeWidth = gridStrokeWidth
             )
         }
     }
 }
+
+

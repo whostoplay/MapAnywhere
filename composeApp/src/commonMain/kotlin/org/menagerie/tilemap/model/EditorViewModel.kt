@@ -130,7 +130,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
                         visited.add(Pair(startGridX, startGridY))
 
                         while (queue.isNotEmpty()) {
-                            val (currentX, currentY) = queue.removeFirst()
+                            val (currentX, currentY) = queue.removeAt(0)
 
                             // Check if current tile matches the target ID
                             // Need to re-fetch in case a previous operation in a batch modified it,

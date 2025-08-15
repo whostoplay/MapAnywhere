@@ -87,7 +87,23 @@ class TileMapEditorViewModel : PlatformViewModel() {
                         _uiState.update { it.copy(tileMap = updatedMap) }
                     }
                 }
-                // Add other tools here in the future if needed
+                EditorTool.EYEDROPPER -> {
+                    currentMap.layers.getOrNull(layerIndex)?.let { layer ->
+                        val clickedTileId = layer.getTileId(x, y) // Get the ID of the tile at (x,y)
+                        if (clickedTileId != null && clickedTileId != TileMap.EMPTY_TILE_ID) {
+                            // Find the tileset this tile belongs to, if necessary for UI state
+                            val sourceTileSet = currentMap.getTile(layerIndex, x, y)
+
+                            _uiState.update {
+                                it.copy(
+                                    currentBrushId = clickedTileId,
+                                    selectedTileIdInPalette = clickedTileId,
+                                    currentTool = EditorTool.PENCIL
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

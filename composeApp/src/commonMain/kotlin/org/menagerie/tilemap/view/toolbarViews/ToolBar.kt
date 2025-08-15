@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.Create
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -22,7 +23,8 @@ import androidx.compose.ui.unit.dp
 
 enum class EditorTool {
     PENCIL,
-    ERASER
+    ERASER,
+    EYEDROPPER,
 }
 
 @Composable
@@ -57,6 +59,14 @@ fun EditorActionToolbar(
                 imageVector = AppIcons.Filled.Eraser,
                 contentDescription = "Eraser Tool",
                 tint = if (currentTool == EditorTool.ERASER) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        IconButton(onClick = {onToolSelected(EditorTool.EYEDROPPER)}) {
+            Icon(
+                imageVector = Icons.Filled.Colorize,
+                contentDescription = EditorTool.EYEDROPPER.name,
+                tint = if (currentTool == EditorTool.EYEDROPPER) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

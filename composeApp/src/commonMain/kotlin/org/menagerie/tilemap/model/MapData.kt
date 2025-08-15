@@ -5,6 +5,11 @@ import androidx.compose.ui.unit.IntSize
 import kotlin.math.min
 
 
+enum class TileShape {
+    SQUARE,
+    RECTANGLE
+}
+
 /**
  * A Single Tile from a Tile Set.
  * @property id Unique Identifier for a tile within a Tile Set. Can be non-unique between Tile Sets
@@ -23,12 +28,16 @@ data class Tile(
  * @property tileSize IntSize(32,32) for example
  * @property tiles Map of Tile.Id to Tiles
  * @property sourceImage source Bitmap Image from which Tiles are created
+ * @property tileShape The shape of the tiles in this set, defaults to SQUARE.
+ * @property columns Number of columns in the tileset image.
+ * @property rows Number of rows in the tileset image.
  */
 data class TileSet(
     val name: String,
     val tileSize: IntSize,
     val tiles: Map<Int, Tile>,
     val sourceImage: ImageBitmap? = null,
+    val tileShape: TileShape,
     val columns: Int,
     val rows: Int,
 ) {

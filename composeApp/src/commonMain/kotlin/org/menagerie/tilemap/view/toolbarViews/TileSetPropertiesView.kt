@@ -1,16 +1,9 @@
 package org.menagerie.tilemap.view.toolbarViews
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -20,26 +13,22 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.menagerie.tilemap.model.PropertyUpdateAction
 import org.menagerie.tilemap.model.TileSet
+import org.menagerie.tilemap.model.TileShape // Import the new enum
 
-object Logger {
-    fun d(tag: String, message: String) {
-        println("D/$tag: $message")
-    }
-    fun w(tag: String, message: String) {
-        println("W/$tag: $message")
-    }
-}
-
-
+@OptIn(ExperimentalMaterial3Api::class) // Needed for ExposedDropdownMenuBox
 @Composable
 fun TileSetPropertiesView(
     tileSet: TileSet,
     onPropertyChanged: (action: PropertyUpdateAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Remember the input field values based on the tileSet's current tileSize.
-    // The key ensures that if the tileSet object itself changes OR its tileSize changes,
-    // these states reset to reflect the new reality.
+    var selectedShape by remember(tileSet.name, tileSet.tileShape) {
+        mutableStateOf(tileSet.tileShape)
+    }
+    // For SQUARE shape, this will represent both width and height
+    var squareSizeInput by remember(tileSet.name, tileSet.tileSize.width) {
+        mutableStateOf(tileSet.tileSize.width.toString())
+    }
     var tileWidthInput by remember(tileSet.name, tileSet.tileSize.width) {
         mutableStateOf(tileSet.tileSize.width.toString())
     }
@@ -47,12 +36,15 @@ fun TileSetPropertiesView(
         mutableStateOf(tileSet.tileSize.height.toString())
     }
     var parseError by remember { mutableStateOf<String?>(null) }
+    var dropdownExpanded by remember { mutableStateOf(false) }
 
-
-    LaunchedEffect(tileSet.name, tileSet.tileSize) {
-        Logger.d("TileSetPropertiesView", "TileSet changed or tileSize updated for ${tileSet.name}. Updating input fields.")
+    LaunchedEffect(tileSet.name, tileSet.tileSize, tileSet.tileShape) {
+        selectedShape = tileSet.tileShape
         tileWidthInput = tileSet.tileSize.width.toString()
         tileHeightInput = tileSet.tileSize.height.toString()
+        if (tileSet.tileShape == TileShape.SQUARE) {
+            squareSizeInput = tileSet.tileSize.width.toString() // Assuming width and height are same for square
+        }
         parseError = null
     }
 
@@ -63,35 +55,95 @@ fun TileSetPropertiesView(
             modifier = Modifier.padding(bottom = 16.dp)
         )
 
+        // Tile Shape Dropdown
+        Text("Tile Shape:", style = MaterialTheme.typography.labelLarge)
+        Spacer(modifier = Modifier.height(8.dp))
+        ExposedDropdownMenuBox(
+            expanded = dropdownExpanded,
+            onExpandedChange = { dropdownExpanded = !dropdownExpanded },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            OutlinedTextField(
+                value = selectedShape.name,
+                onValueChange = { /* Read only, changed by dropdown */ },
+                readOnly = true,
+                label = { Text("Shape") },
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded) },
+                modifier = Modifier
+                    .menuAnchor()
+                    .fillMaxWidth()
+            )
+            ExposedDropdownMenu(
+                expanded = dropdownExpanded,
+                onDismissRequest = { dropdownExpanded = false }
+            ) {
+                TileShape.values().forEach { shape ->
+                    DropdownMenuItem(
+                        text = { Text(shape.name) },
+                        onClick = {
+                            selectedShape = shape
+                            dropdownExpanded = false
+                            parseError = null // Clear error when shape changes
+                            // When changing to SQUARE, sync squareSizeInput
+                            if (shape == TileShape.SQUARE) {
+                                squareSizeInput = tileWidthInput // Or some other logic if preferred
+                            }
+                        }
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+
+
         Text("Define Tile Dimensions (pixels):", style = MaterialTheme.typography.labelLarge)
         Spacer(modifier = Modifier.height(8.dp))
 
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        if (selectedShape == TileShape.SQUARE) {
             OutlinedTextField(
-                value = tileWidthInput,
+                value = squareSizeInput,
                 onValueChange = {
-                    tileWidthInput = it.filter { char -> char.isDigit() }
+                    val filteredInput = it.filter { char -> char.isDigit() }
+                    squareSizeInput = filteredInput
+                    // Sync internal width/height inputs for apply logic
+                    tileWidthInput = filteredInput
+                    tileHeightInput = filteredInput
                     parseError = null
                 },
-                label = { Text("Width") },
+                label = { Text("Size") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 isError = parseError != null,
-                modifier = Modifier.weight(1f).padding(end = 4.dp)
+                modifier = Modifier.fillMaxWidth()
             )
-            Text("x", modifier = Modifier.padding(horizontal = 4.dp))
-            OutlinedTextField(
-                value = tileHeightInput,
-                onValueChange = {
-                    tileHeightInput = it.filter { char -> char.isDigit() }
-                    parseError = null
-                },
-                label = { Text("Height") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                singleLine = true,
-                isError = parseError != null,
-                modifier = Modifier.weight(1f).padding(start = 4.dp)
-            )
+        } else { // RECTANGLE
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = tileWidthInput,
+                    onValueChange = {
+                        tileWidthInput = it.filter { char -> char.isDigit() }
+                        parseError = null
+                    },
+                    label = { Text("Width") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    isError = parseError != null,
+                    modifier = Modifier.weight(1f).padding(end = 4.dp)
+                )
+                Text("x", modifier = Modifier.padding(horizontal = 4.dp))
+                OutlinedTextField(
+                    value = tileHeightInput,
+                    onValueChange = {
+                        tileHeightInput = it.filter { char -> char.isDigit() }
+                        parseError = null
+                    },
+                    label = { Text("Height") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    isError = parseError != null,
+                    modifier = Modifier.weight(1f).padding(start = 4.dp)
+                )
+            }
         }
         Spacer(modifier = Modifier.height(8.dp))
 
@@ -107,22 +159,24 @@ fun TileSetPropertiesView(
 
         Button(
             onClick = {
-                val newWidth = tileWidthInput.toIntOrNull()
-                val newHeight = tileHeightInput.toIntOrNull()
+                val finalWidthInput = if (selectedShape == TileShape.SQUARE) squareSizeInput else tileWidthInput
+                val finalHeightInput = if (selectedShape == TileShape.SQUARE) squareSizeInput else tileHeightInput
+
+                val newWidth = finalWidthInput.toIntOrNull()
+                val newHeight = finalHeightInput.toIntOrNull()
 
                 if (newWidth != null && newWidth > 0 && newHeight != null && newHeight > 0) {
                     parseError = null
-                    Logger.d("TileSetPropertiesView", "Attempting to update dimensions for ${tileSet.name} to ${newWidth}x${newHeight}")
                     onPropertyChanged(
                         PropertyUpdateAction.UpdateTileSetDimensions(
                             tileSetId = tileSet.name,
                             newTileWidth = newWidth,
-                            newTileHeight = newHeight
+                            newTileHeight = newHeight,
+                            newShape = selectedShape // Pass the selected shape
                         )
                     )
                 } else {
-                    parseError = "Width and Height must be positive numbers."
-                    Logger.w("TileSetPropertiesView", "Invalid dimensions input: W='$tileWidthInput', H='$tileHeightInput'")
+                    parseError = "Dimensions must be positive numbers."
                 }
             },
             modifier = Modifier.fillMaxWidth()
@@ -140,9 +194,8 @@ fun TileSetPropertiesView(
             style = MaterialTheme.typography.bodySmall
         )
         Text(
-            "Current Tile Size: ${tileSet.tileSize.width}px x ${tileSet.tileSize.height}px",
+            "Current Tile Size: ${tileSet.tileSize.width}px x ${tileSet.tileSize.height}px (${tileSet.tileShape.name})", // Display shape
             style = MaterialTheme.typography.bodySmall
         )
     }
 }
-

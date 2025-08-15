@@ -1,5 +1,6 @@
 package org.menagerie.tilemap.view.toolbarViews
 
+import Eraser
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -53,7 +54,7 @@ fun EditorActionToolbar(
         }
         IconButton(onClick = { onToolSelected(EditorTool.ERASER) }) {
             Icon(
-                imageVector = Icons.Filled.Create,
+                imageVector = AppIcons.Filled.Eraser,
                 contentDescription = "Eraser Tool",
                 tint = if (currentTool == EditorTool.ERASER) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurfaceVariant

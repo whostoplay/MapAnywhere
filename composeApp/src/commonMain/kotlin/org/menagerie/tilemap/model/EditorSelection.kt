@@ -23,6 +23,13 @@ sealed interface PropertyUpdateAction {
     data class UpdateTileSetDimensions(
         val tileSetId: String,
         val newTileWidth: Int,
-        val newTileHeight: Int
+        val newTileHeight: Int,
+        val newShape: TileShape,
+    ) : PropertyUpdateAction
+
+    data class UpdateMapTilePixelSize(
+        val newTileWidthPx: Int,
+        val newTileHeightPx: Int,
+        val intendedShape: TileShape // To help UI determine if user meant square or rectangle
     ) : PropertyUpdateAction
 }

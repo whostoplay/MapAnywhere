@@ -17,277 +17,53 @@ import org.menagerie.tilemap.view.toolbarViews.EditorTool
 import org.menagerie.tilemap.view.toolbarViews.PropertiesToolbar
 import org.menagerie.tilemap.view.toolbarViews.EditorActionToolbar
 
-// TODO: Make these default values configurable, potentially via a settings screen or configuration file.
+
+// Constants remain the same
 const val DEFAULT_TILE_PIXEL_SIZE = 32
 const val DEFAULT_MAP_WIDTH_TILES = 20
 const val DEFAULT_MAP_HEIGHT_TILES = 15
 const val DEFAULT_NEW_TILESET_TILE_WIDTH = 16
 const val DEFAULT_NEW_TILESET_TILE_HEIGHT = 16
 
+
 @Composable
-fun TileMapEditorView() {
-    var currentTileSet by remember { mutableStateOf<TileSet?>(null) }
-    var paletteError by remember { mutableStateOf<String?>(null) }
-    var selectedTileIdInPalette by remember { mutableStateOf<Int?>(null) }
-
-    var currentTool by remember { mutableStateOf(EditorTool.PENCIL) }
-    var currentBrushId by remember { mutableStateOf(TileMap.EMPTY_TILE_ID) }
-
-    var tileMap by remember { mutableStateOf<TileMap?>(null) }
-    var mapInitialised by remember { mutableStateOf(false) }
-
-    var currentEditorSelection by remember { mutableStateOf<EditorSelection?>(null) }
-
-    var newTileSetAssumedWidth by remember { mutableStateOf(DEFAULT_NEW_TILESET_TILE_WIDTH) }
-    var newTileSetAssumedHeight by remember { mutableStateOf(DEFAULT_NEW_TILESET_TILE_HEIGHT) }
+fun TileMapEditorView(
+    viewModel: TileMapEditorViewModel = remember { TileMapEditorViewModel() }
+) {
+    val uiState by viewModel.uiState.collectAsState()
 
     val currentInputMode = remember {
         if (getCurrentPlatform() == Platform.Android) InputMode.Touch else InputMode.Mouse
     }
-
-    LaunchedEffect(tileMap) {
-        if (tileMap != null) {
-            if (currentEditorSelection == null || currentEditorSelection is EditorSelection.MapSelected) {
-                currentEditorSelection = EditorSelection.MapSelected(tileMap!!)
-            }
-        } else {
-            currentEditorSelection = null
-            currentTileSet = null
-            mapInitialised = false
-        }
-    }
-
-    LaunchedEffect(currentTileSet) {
-        currentTileSet?.let { ts ->
-            if (ts.sourceImage != null) {
-                currentEditorSelection = EditorSelection.TileSetSelected(ts)
-            }
-        }
-    }
-
-    val onCanvasReadyInit: (canvasSize: IntSize) -> Unit = { canvasActualSize ->
-        if (!mapInitialised && tileMap == null) {
-            val canvasWidthPx = canvasActualSize.width
-            val canvasHeightPx = canvasActualSize.height
-
-            if (canvasHeightPx > 0 && canvasWidthPx > 0) {
-                val numTilesX = (canvasWidthPx / DEFAULT_TILE_PIXEL_SIZE).coerceAtLeast(1)
-                val numTilesY = (canvasHeightPx / DEFAULT_TILE_PIXEL_SIZE).coerceAtLeast(1)
-
-                tileMap = TileMap.createEmpty(
-                    width = numTilesX,
-                    height = numTilesY,
-                    tilePixelSize = DEFAULT_TILE_PIXEL_SIZE
-                )
-                mapInitialised = true
-            }
-        }
-    }
-
-    val handleSelectionChangeInToolbar: (EditorSelection) -> Unit = { newSelection ->
-        currentEditorSelection = newSelection
-        if (newSelection is EditorSelection.TileSetSelected) {
-            if (currentTileSet?.name != newSelection.tileset.name) {
-                currentTileSet = newSelection.tileset
-                selectedTileIdInPalette = newSelection.tileset.tiles.keys.minOrNull()
-                currentBrushId = selectedTileIdInPalette ?: TileMap.EMPTY_TILE_ID
-                paletteError = null
-            }
-        }
-    }
-
-    val handlePropertyUpdate: (action: PropertyUpdateAction) -> Unit = { receivedAction ->
-        when (receivedAction) {
-            is PropertyUpdateAction.UpdateMapSize -> {
-                val currentMap = tileMap
-                tileMap = if (currentMap == null) {
-                    TileMap.createEmpty(
-                        width = receivedAction.newWidth,
-                        height = receivedAction.newHeight,
-                        tilePixelSize = DEFAULT_TILE_PIXEL_SIZE
-                    )
-                } else {
-                    TileMap.createResized(
-                        originalMap = currentMap,
-                        newWidth = receivedAction.newWidth,
-                        newHeight = receivedAction.newHeight
-                    )
-                }
-                mapInitialised = true
-            }
-
-            is PropertyUpdateAction.UpdateTileSetDimensions -> {
-                paletteError = null
-                val targetName = receivedAction.tileSetId
-                val newTileW = receivedAction.newTileWidth
-                val newTileH = receivedAction.newTileHeight
-
-                var affectedTsInstance: TileSet? = null
-                val updatedTileSets = tileMap?.tileSets?.map { ts ->
-                    if (ts.name == targetName) {
-                        ts.sourceImage?.let { img ->
-                            if (newTileW <= 0 || newTileH <= 0) {
-                                paletteError = "Tile dimensions must be positive."
-                                return@map ts
-                            }
-                            if (img.width % newTileW == 0 && img.height % newTileH == 0) {
-                                val cols = img.width / newTileW
-                                val rows = img.height / newTileH
-                                val baseId = tileMap?.tileSets?.takeWhile { it.name != ts.name }
-                                    ?.sumOf { it.totalTiles } ?: 0
-
-                                val newTiles = (0 until rows).flatMap { rIdx ->
-                                    (0 until cols).map { cIdx ->
-                                        val localId = rIdx * cols + cIdx
-                                        val globalId = baseId + localId
-                                        val oldTileProps = ts.tiles.values
-                                            .find { (it.id - baseId) == localId }?.properties
-                                        globalId to Tile(id = globalId, properties = oldTileProps ?: emptyMap())
-                                    }
-                                }.toMap()
-
-                                affectedTsInstance = ts.copy(
-                                    tileSize = IntSize(newTileW, newTileH),
-                                    tiles = newTiles,
-                                    columns = cols,
-                                    rows = rows
-                                )
-                                affectedTsInstance
-                            } else {
-                                paletteError = "Image (${img.width}x${img.height}) not divisible by ${newTileW}x$newTileH."
-                                ts
-                            }
-                        } ?: ts
-                    } else {
-                        ts
-                    }
-                }
-
-                if (updatedTileSets != null) {
-                    tileMap = tileMap?.copy(tileSets = updatedTileSets)
-
-                    affectedTsInstance?.let { updatedTs ->
-                        if (currentTileSet?.name == targetName) {
-                            currentTileSet = updatedTs
-                        }
-                        (currentEditorSelection as? EditorSelection.TileSetSelected)?.let {
-                            if (it.tileset.name == targetName) {
-                                currentEditorSelection = EditorSelection.TileSetSelected(updatedTs)
-                            }
-                        }
-                    }
-                }
-
-                if (paletteError == null && affectedTsInstance != null) {
-                    newTileSetAssumedWidth = newTileW
-                    newTileSetAssumedHeight = newTileH
-                }
-            }
-        }
-    }
-
-    val onImageReceivedInDropAreaCallback = { imageBitmap: ImageBitmap, byteArray: ByteArray ->
-        paletteError = null
-        try {
-            // Use the component-local assumed dimensions for this new load (already available in this scope)
-            if (newTileSetAssumedWidth <= 0 || newTileSetAssumedHeight <= 0) {
-                paletteError = "Assumed tile dimensions must be positive."
-                // Return from this lambda, not the composable
-            } else if (imageBitmap.width % newTileSetAssumedWidth == 0 &&
-                imageBitmap.height % newTileSetAssumedHeight == 0
-            ) {
-                val cols = imageBitmap.width / newTileSetAssumedWidth
-                val rows = imageBitmap.height / newTileSetAssumedHeight
-
-                val tilesForNewSet = mutableMapOf<Int, Tile>()
-                var nextTileIdOffset = 0
-                tileMap?.tileSets?.forEach { existingTS ->
-                    nextTileIdOffset += existingTS.totalTiles
-                }
-
-                for (r_idx in 0 until rows) {
-                    for (c_idx in 0 until cols) {
-                        val localTileIdInImage = r_idx * cols + c_idx
-                        val globalTileId = nextTileIdOffset + localTileIdInImage
-                        tilesForNewSet[globalTileId] = Tile(id = globalTileId, image = null, properties = emptyMap())
-                    }
-                }
-
-                val newTileSetName = "Tileset_${tileMap?.tileSets?.size ?: 0}"
-                val newTileSet = TileSet(
-                    name = newTileSetName,
-                    tileSize = IntSize(newTileSetAssumedWidth, newTileSetAssumedHeight),
-                    tiles = tilesForNewSet.toMap(),
-                    sourceImage = imageBitmap,
-                    columns = cols,
-                    rows = rows
-                )
-
-                currentTileSet = newTileSet
-
-                val firstGlobalIdInNewSet = tilesForNewSet.keys.minOrNull()
-                selectedTileIdInPalette = firstGlobalIdInNewSet
-                currentBrushId = firstGlobalIdInNewSet ?: TileMap.EMPTY_TILE_ID
-
-                if (tileMap == null) {
-                    tileMap = TileMap.createEmpty(
-                        width = DEFAULT_MAP_WIDTH_TILES,
-                        height = DEFAULT_MAP_HEIGHT_TILES,
-                        tilePixelSize = DEFAULT_TILE_PIXEL_SIZE
-                    ).copy(tileSets = listOf(newTileSet))
-                    mapInitialised = true
-                } else {
-                    tileMap = tileMap?.copy(
-                        tileSets = tileMap!!.tileSets + newTileSet
-                    )
-                }
-            } else {
-                paletteError = "Image dimensions (${imageBitmap.width}x${imageBitmap.height}) " +
-                        "not divisible by assumed size (${newTileSetAssumedWidth}x$newTileSetAssumedHeight)."
-            }
-        } catch (e: Exception) {
-            paletteError = "Error processing image: ${e.message}"
-            e.printStackTrace()
-        }
-    }
-
     EditorScreenLayout(
-        tileMap = tileMap,
-        currentTool = currentTool,
-        currentBrushId = currentBrushId,
-        paletteError = paletteError,
-        currentTileSet = currentTileSet,
-        selectedTileIdInPalette = selectedTileIdInPalette,
-        currentEditorSelection = currentEditorSelection,
-        newTileSetAssumedWidth = newTileSetAssumedWidth,
-        newTileSetAssumedHeight = newTileSetAssumedHeight,
+        tileMap = uiState.tileMap,
+        currentTool = uiState.currentTool,
+        currentBrushId = uiState.currentBrushId,
+        paletteError = uiState.paletteError,
+        currentTileSet = uiState.currentTileSet,
+        selectedTileIdInPalette = uiState.selectedTileIdInPalette,
+        currentEditorSelection = uiState.currentEditorSelection,
+        newTileSetAssumedWidth = uiState.newTileSetAssumedWidth,
+        newTileSetAssumedHeight = uiState.newTileSetAssumedHeight,
         inputMode = currentInputMode,
-        onToolSelected = { currentTool = it },
-        onTilePaint = { x, y ->
-            tileMap?.let { currentMap ->
-                if (currentTool == EditorTool.PENCIL && currentBrushId != TileMap.EMPTY_TILE_ID) {
-                    val layerIndex = 0 // TODO: Make layer selectable
-                    currentMap.layers.getOrNull(layerIndex)?.let { layer ->
-                        if (layer.getTileId(x, y) != currentBrushId) {
-                            tileMap = currentMap.withTileAt(layerIndex, x, y, currentBrushId)
-                        }
-                    }
-                }
-            }
+        onToolSelected = { viewModel.selectTool(it) },
+        onTilePaint = { x, y -> viewModel.paintTile(x, y) },
+        onCanvasReadyInit = { canvasSize -> viewModel.onCanvasReady(canvasSize) },
+        onImageReceivedInDropArea = { imageBitmap, byteArray ->
+            viewModel.loadImageForNewTileSet(imageBitmap, byteArray)
         },
-        onCanvasReadyInit = onCanvasReadyInit,
-        onImageReceivedInDropArea = onImageReceivedInDropAreaCallback,
-        onDropAreaError = { paletteError = it },
+        onDropAreaError = { message ->
+        },
         onPaletteTileSelected = { tileId, selectedTileset ->
-            selectedTileIdInPalette = tileId
-            currentBrushId = tileId
-            if (currentEditorSelection !is EditorSelection.TileSetSelected ||
-                (currentEditorSelection as EditorSelection.TileSetSelected).tileset.name != selectedTileset.name) {
-                currentEditorSelection = EditorSelection.TileSetSelected(selectedTileset)
-            }
+            viewModel.selectPaletteTile(tileId, selectedTileset)
         },
-        onSelectionChangeInToolbar = handleSelectionChangeInToolbar,
-        onPropertyUpdate = handlePropertyUpdate
+        onSelectionChangeInToolbar = { newSelection ->
+            viewModel.handleToolbarSelectionChange(newSelection)
+        },
+        onPropertyUpdate = { action ->
+            viewModel.updateProperty(action)
+        }
+
     )
 }
 
@@ -346,8 +122,8 @@ private fun EditorScreenLayout(
                 modifier = Modifier.weight(0.3f).fillMaxWidth(),
                 currentTileSet = currentTileSet,
                 selectedTileIdInPalette = selectedTileIdInPalette,
-                newTileSetAssumedWidth = newTileSetAssumedWidth,
-                newTileSetAssumedHeight = newTileSetAssumedHeight,
+                initialNewTileSetAssumedWidth = newTileSetAssumedWidth,
+                initialNewTileSetAssumedHeight = newTileSetAssumedHeight,
                 paletteError = paletteError,
                 onImageReceived = onImageReceivedInDropArea,
                 onDropAreaError = onDropAreaError,
@@ -372,15 +148,20 @@ private fun PaletteOrDropArea(
     modifier: Modifier = Modifier,
     currentTileSet: TileSet?,
     selectedTileIdInPalette: Int?,
-    newTileSetAssumedWidth: Int,
-    newTileSetAssumedHeight: Int,
+    initialNewTileSetAssumedWidth: Int,
+    initialNewTileSetAssumedHeight: Int,
     paletteError: String?,
     onImageReceived: (imageBitmap: ImageBitmap, byteArray: ByteArray) -> Unit,
     onDropAreaError: (message: String) -> Unit,
     onPaletteTileSelected: (tileId: Int, selectedTileset: TileSet) -> Unit,
     currentEditorSelection: EditorSelection?,
     tileMapHasNoTileSets: Boolean
+
 ) {
+    val displayAssumedWidth = initialNewTileSetAssumedWidth
+    val displayAssumedHeight = initialNewTileSetAssumedHeight
+
+
     val showImageDropArea = currentTileSet == null || currentTileSet.sourceImage == null ||
             (currentEditorSelection is EditorSelection.MapSelected && tileMapHasNoTileSets)
 
@@ -389,7 +170,9 @@ private fun PaletteOrDropArea(
             modifier = modifier
                 .background(Color.DarkGray)
                 .padding(8.dp),
-            onImageReceived = onImageReceived,
+            onImageReceived = { img, bytes ->
+                onImageReceived(img, bytes)
+            },
             onError = onDropAreaError
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -410,8 +193,7 @@ private fun PaletteOrDropArea(
                         },
                         color = textColor
                     )
-                    Text(
-                        "Assumed Tile Size: ${newTileSetAssumedWidth}x${newTileSetAssumedHeight}px",
+                    Text(                         "Assumed Tile Size: ${displayAssumedWidth}x${displayAssumedHeight}px",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         modifier = Modifier.padding(top = 4.dp)
@@ -430,5 +212,4 @@ private fun PaletteOrDropArea(
         }
     }
 }
-
 

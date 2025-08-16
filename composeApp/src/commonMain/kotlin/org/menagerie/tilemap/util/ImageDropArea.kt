@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 @Composable
 expect fun ImageDropArea(
     modifier: Modifier = Modifier,
-    onImageReceived: (imageBitmap: ImageBitmap, imageData: ByteArray) -> Unit,
+    onImageReceived: (imageBitmap: ImageBitmap, imageData: ByteArray, fileName: String) -> Unit,
     onError:(message:String) -> Unit,
     content: @Composable BoxScope.() -> Unit
 )

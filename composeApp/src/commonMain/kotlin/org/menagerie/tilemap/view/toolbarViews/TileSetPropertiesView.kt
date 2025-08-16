@@ -169,7 +169,7 @@ fun TileSetPropertiesView(
                     parseError = null
                     onPropertyChanged(
                         PropertyUpdateAction.UpdateTileSetDimensions(
-                            tileSetId = tileSet.name,
+                            tileSetId = tileSet.id,
                             newTileWidth = newWidth,
                             newTileHeight = newHeight,
                             newShape = selectedShape // Pass the selected shape

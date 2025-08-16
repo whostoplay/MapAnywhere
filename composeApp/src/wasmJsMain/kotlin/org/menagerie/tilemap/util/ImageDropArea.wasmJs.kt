@@ -25,7 +25,7 @@ import org.w3c.files.FileReader
 @Composable
 actual fun ImageDropArea(
     modifier: Modifier,
-    onImageReceived: (ImageBitmap, ByteArray) -> Unit,
+    onImageReceived: (ImageBitmap, ByteArray, String) -> Unit,
     onError: (String) -> Unit,
     content: @Composable (BoxScope.() -> Unit)
 ) {
@@ -59,7 +59,7 @@ actual fun ImageDropArea(
 private fun processFile(
     file: File,
     scope: kotlinx.coroutines.CoroutineScope,
-    onImageReceived: (imageBitmap: ImageBitmap, imageData: ByteArray) -> Unit,
+    onImageReceived: (imageBitmap: ImageBitmap, imageData: ByteArray, fileName: String) -> Unit,
     onError: (message: String) -> Unit
 ) {
     val reader = FileReader()
@@ -99,7 +99,7 @@ private fun processFile(
 
 
                 withContext(Dispatchers.Main) {
-                    onImageReceived(imageBitmap, kotlinByteArray)
+                    onImageReceived(imageBitmap, kotlinByteArray, file.name.removeSuffix(".png"))
                 }
 
             } catch (e: Exception) {

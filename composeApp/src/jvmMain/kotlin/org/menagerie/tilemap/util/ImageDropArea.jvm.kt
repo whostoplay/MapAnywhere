@@ -31,7 +31,7 @@ import javax.swing.JPanel
 @Composable
 actual fun ImageDropArea(
     modifier: Modifier,
-    onImageReceived: (ImageBitmap, ByteArray) -> Unit,
+    onImageReceived: (ImageBitmap, ByteArray, String) -> Unit,
     onError: (String) -> Unit,
     content: @Composable (BoxScope.() -> Unit)
 ) {
@@ -102,7 +102,7 @@ actual fun ImageDropArea(
                                                 if (bufferedImage != null) {
                                                     val imageBitmap = bufferedImage.toComposeImageBitmap()
                                                     withContext(Dispatchers.Main) {
-                                                        onImageReceived(imageBitmap, imageData)
+                                                        onImageReceived(imageBitmap, imageData, pngFile.name.removeSuffix(".png"))
                                                     }
                                                 } else {
                                                     withContext(Dispatchers.Main) {

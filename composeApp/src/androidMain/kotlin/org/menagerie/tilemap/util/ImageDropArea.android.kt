@@ -1,7 +1,9 @@
 package org.menagerie.tilemap.util
 
+import android.database.Cursor
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -21,7 +23,7 @@ import java.io.ByteArrayOutputStream
 @Composable
 actual fun ImageDropArea(
     modifier: Modifier,
-    onImageReceived: (ImageBitmap, ByteArray) -> Unit,
+    onImageReceived: (ImageBitmap, ByteArray, String) -> Unit,
     onError: (String) -> Unit,
     content: @Composable (BoxScope.() -> Unit)
 ) {
@@ -37,6 +39,27 @@ actual fun ImageDropArea(
 
         scope.launch {
             try {
+
+                var fileName = "unknown_tileset" // Default name
+                // context.contentResolver is a standard Android API
+                val cursor: Cursor? = context.contentResolver.query(uri, null, null, null, null)
+
+                cursor?.use { // .use ensures the cursor is closed automatically
+                    if (it.moveToFirst()) {
+                        // OpenableColumns.DISPLAY_NAME is a standard Android SDK constant
+                        val nameIndex = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (nameIndex != -1) { // Check if the column exists
+                            val displayName = it.getString(nameIndex)
+                            if (displayName != null) { // getString can return null
+                                fileName = displayName
+                            }
+                        }
+                    }
+                }
+                // Standard Kotlin string manipulation
+                val fileNameWithoutExtension = fileName.substringBeforeLast('.', fileName)
+
+
                 val imageData: ByteArray = context.contentResolver.openInputStream(uri)?.use { inputStream ->
                     ByteArrayOutputStream().use { byteArrayOutputStream ->
                         inputStream.copyTo(byteArrayOutputStream)
@@ -62,7 +85,7 @@ actual fun ImageDropArea(
                 if (androidBitmap != null) {
                     val imageBitmap = androidBitmap.asImageBitmap()
                     withContext(Dispatchers.Main) {
-                        onImageReceived(imageBitmap, imageData)
+                        onImageReceived(imageBitmap, imageData, fileNameWithoutExtension)
                     }
                 } else {
                     withContext(Dispatchers.Main) {

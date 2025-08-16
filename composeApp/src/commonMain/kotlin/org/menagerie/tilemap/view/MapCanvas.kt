@@ -26,7 +26,12 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import org.menagerie.tilemap.model.TileMap
+// Import your top-level functions directly:
+import org.menagerie.tilemap.model.extractLocalTileId
+import org.menagerie.tilemap.model.extractTileSetId
 import org.menagerie.tilemap.util.mapGestureHandler
+import kotlin.math.absoluteValue
+
 
 enum class InputMode {
     Touch,
@@ -64,7 +69,6 @@ fun MapCanvas(
         }
 
         val isMapAvailable = tileMap != null
-
         val currentTileMapState = tileMap
         val currentViewZoomState = viewZoomLevel
         val currentViewOffsetXState = viewOffsetX
@@ -95,13 +99,10 @@ fun MapCanvas(
             val newZoom = (viewZoomLevel * factor).coerceIn(0.1f, 10f)
             if (newZoom == oldZoom) return@handleZoom
 
-            // focalPoint is a raw screen coordinate from the gesture handler
             val mapFocalX = (focalPoint.x - viewOffsetX) / oldZoom
             val mapFocalY = (focalPoint.y - viewOffsetY) / oldZoom
-
             val tentativeOffsetX = focalPoint.x - (mapFocalX * newZoom)
             val tentativeOffsetY = focalPoint.y - (mapFocalY * newZoom)
-
             val newZoomedContentWidth = currentTileMapState.mapWidth * currentTileMapState.tileWidthPx * newZoom
             val newZoomedContentHeight = currentTileMapState.mapHeight * currentTileMapState.tileHeightPx * newZoom
 
@@ -120,39 +121,30 @@ fun MapCanvas(
             viewZoomLevel = newZoom
         }
 
-        // *** THIS IS THE CORRECTED FUNCTION ***
         val canvasToMapCoordinates: (Offset) -> Pair<Int, Int>? = canvasToMapCoordinates@{ mapWorldPos ->
-            // mapWorldPos is received from mapGestureHandler's screenToWorld,
-            // so it's ALREADY in map content coordinates (independent of screen pan/zoom).
             currentTileMapState?.let { tm ->
-                if (tm.tileWidthPx <= 0 || tm.tileHeightPx <= 0) { // No need to check viewZoomLevel here
+                if (tm.tileWidthPx <= 0 || tm.tileHeightPx <= 0) {
                     return@canvasToMapCoordinates null
                 }
-                // Directly use mapWorldPos to find tile coordinates
                 val tileX = (mapWorldPos.x / tm.tileWidthPx).toInt()
                 val tileY = (mapWorldPos.y / tm.tileHeightPx).toInt()
-
                 if (tileX in 0 until tm.mapWidth && tileY in 0 until tm.mapHeight) {
                     Pair(tileX, tileY)
                 } else {
-                    // println("MapCanvas canvasToMapCoordinates: Mapped $mapWorldPos to out-of-bounds tile ($tileX, $tileY)")
                     null
                 }
             }
         }
 
-        val handleDrawStart: (Offset) -> Unit = { mapWorldPosition -> // Parameter name changed for clarity
-            // mapWorldPosition is from mapGestureHandler, already transformed by screenToWorld
-            // println("MapCanvas handleDrawStart: mapWorldPos: $mapWorldPosition")
+        val handleDrawStart: (Offset) -> Unit = { mapWorldPosition ->
             canvasToMapCoordinates(mapWorldPosition)?.let { (tileX, tileY) ->
-                // println("MapCanvas handleDrawStart: Mapped to tile: ($tileX, $tileY)")
                 onTilePaint(tileX, tileY)
                 lastPaintedTileX = tileX
                 lastPaintedTileY = tileY
             }
         }
 
-        val handleDraw: (Offset) -> Unit = { mapWorldPosition -> // Parameter name changed for clarity
+        val handleDraw: (Offset) -> Unit = { mapWorldPosition ->
             canvasToMapCoordinates(mapWorldPosition)?.let { (tileX, tileY) ->
                 if (tileX != lastPaintedTileX || tileY != lastPaintedTileY) {
                     onTilePaint(tileX, tileY)
@@ -170,10 +162,10 @@ fun MapCanvas(
         val gestureHandlerModifier = Modifier.mapGestureHandler(
             onPan = handlePan,
             onZoom = handleZoom,
-            onDrawStart = handleDrawStart, // Receives map world coordinates
-            onDraw = handleDraw,           // Receives map world coordinates
+            onDrawStart = handleDrawStart,
+            onDraw = handleDraw,
             onDrawEnd = handleDrawEnd,
-            onPointerMove = { /* mapWorldPos -> latestOnPointerMove(mapWorldPos) if needed */ },
+            onPointerMove = { /* For future use if needed */ },
             inputMode = inputMode,
             isEnabled = isMapAvailable,
             getCurrentViewOffsetX = { viewOffsetX },
@@ -190,9 +182,9 @@ fun MapCanvas(
                 .then(gestureHandlerModifier)
                 .drawWithCache {
                     val tileMapData = currentTileMapState
-                    val zoom = currentViewZoomState // Screen zoom
-                    val offsetX = currentViewOffsetXState // Screen offset
-                    val offsetY = currentViewOffsetYState // Screen offset
+                    val zoom = currentViewZoomState
+                    val offsetX = currentViewOffsetXState
+                    val offsetY = currentViewOffsetYState
                     val gridColorData = currentGridColorState
                     val cacheDrawSize = IntSize(constraints.maxWidth, constraints.maxHeight)
 
@@ -205,42 +197,13 @@ fun MapCanvas(
                         }
 
                         val currentBitmapParams = Triple(cacheDrawSize, tileMapData, gridColorData)
-                        var rebuildReason = ""
-
-                        val needsRebuild = when {
-                            cachedBitmapHolder == null -> {
-                                rebuildReason = "initial_creation"
-                                true
-                            }
-                            cachedBitmapHolder!!.second.first != cacheDrawSize -> {
-                                rebuildReason = "size_changed (old: ${cachedBitmapHolder!!.second.first}, new: $cacheDrawSize)"
-                                true
-                            }
-                            cachedBitmapHolder!!.second.second !== tileMapData -> {
-                                rebuildReason = "tilemap_instance_changed"
-                                true
-                            }
-                            cachedBitmapHolder!!.second.third != gridColorData -> {
-                                rebuildReason = "grid_color_changed"
-                                true
-                            }
-                            // The bitmap is specific to the current pan/zoom, which are 'offsetX', 'offsetY', 'zoom'.
-                            // drawWithCache automatically re-runs its block if these external states change.
-                            // So, an explicit check for offsetX/Y/zoom against cached values isn't strictly necessary
-                            // for triggering a *re-evaluation* of the drawWithCache block.
-                            // The important part is that the bitmap *content* is generated using the *current* offsetX/Y/zoom.
-                            else -> false
-                        }
+                        val needsRebuild = cachedBitmapHolder == null ||
+                                cachedBitmapHolder!!.second.first != cacheDrawSize ||
+                                cachedBitmapHolder!!.second.second !== tileMapData ||
+                                cachedBitmapHolder!!.second.third != gridColorData
 
                         val activeBitmap: ImageBitmap
                         if (needsRebuild) {
-                            if (rebuildReason.isNotEmpty()) {
-                                println("MapCanvas: Rebuilding cached bitmap. Reason: $rebuildReason. Size: $cacheDrawSize Zoom: $zoom Offset: ($offsetX, $offsetY)")
-                            } else {
-                                // This case implies one of the states (zoom, offsetX, offsetY) captured by drawWithCache changed.
-                                println("MapCanvas: Rebuilding cached bitmap (state change). Size: $cacheDrawSize Zoom: $zoom Offset: ($offsetX, $offsetY)")
-                            }
-
                             if (tileMapData != null && cacheDrawSize.width > 0 && cacheDrawSize.height > 0) {
                                 val newBitmap = ImageBitmap(cacheDrawSize.width, cacheDrawSize.height)
                                 val canvasDrawScope = CanvasDrawScope()
@@ -250,8 +213,8 @@ fun MapCanvas(
                                     canvas = ComposeCanvasInternal(newBitmap),
                                     size = Size(cacheDrawSize.width.toFloat(), cacheDrawSize.height.toFloat())
                                 ) {
-                                    translate(left = offsetX, top = offsetY) { // Apply screen pan
-                                        scale(scale = zoom, pivot = Offset.Zero) { // Apply screen zoom
+                                    translate(left = offsetX, top = offsetY) {
+                                        scale(scale = zoom, pivot = Offset.Zero) {
                                             val contentWidthToDraw = cacheDrawSize.width / zoom
                                             val contentHeightToDraw = cacheDrawSize.height / zoom
                                             drawFullTileMapInternal(
@@ -259,7 +222,7 @@ fun MapCanvas(
                                                 gridColor = gridColorData,
                                                 canvasWidth = contentWidthToDraw,
                                                 canvasHeight = contentHeightToDraw,
-                                                currentViewZoom = zoom // Pass screen zoom for grid
+                                                currentViewZoom = zoom
                                             )
                                         }
                                     }
@@ -267,7 +230,7 @@ fun MapCanvas(
                                 activeBitmap = newBitmap
                                 cachedBitmapHolder = Pair(activeBitmap, currentBitmapParams)
                             } else {
-                                activeBitmap = ImageBitmap(1, 1) // Fallback for no data
+                                activeBitmap = ImageBitmap(1,1) // Create a minimal bitmap if no data
                                 cachedBitmapHolder = null
                             }
                         } else {
@@ -287,33 +250,23 @@ fun MapCanvas(
 private fun DrawScope.drawFullTileMapInternal(
     tileMap: TileMap,
     gridColor: Color,
-    canvasWidth: Float, // Unzoomed map content width to draw
-    canvasHeight: Float, // Unzoomed map content height to draw
-    // currentViewOffsetX/Y are not strictly needed here for tile placement anymore
-    // as the external translate/scale handles positioning the entire block of content.
-    // currentViewZoom is needed for grid line thickness.
+    canvasWidth: Float,
+    canvasHeight: Float,
     currentViewZoom: Float
 ) {
     val tileWidthWorld = tileMap.tileWidthPx.toFloat()
     val tileHeightWorld = tileMap.tileHeightPx.toFloat()
 
-    if (tileWidthWorld <= 0f || tileHeightWorld <= 0f) {
-        return
-    }
+    if (tileWidthWorld <= 0f || tileHeightWorld <= 0f) return
 
     val firstVisibleTileX = 0
     val firstVisibleTileY = 0
     val maxTileX = (tileMap.mapWidth - 1).coerceAtLeast(0)
     val maxTileY = (tileMap.mapHeight - 1).coerceAtLeast(0)
-
     val lastVisibleTileX = ((canvasWidth / tileWidthWorld).toInt() + 1).coerceAtMost(maxTileX)
     val lastVisibleTileY = ((canvasHeight / tileHeightWorld).toInt() + 1).coerceAtMost(maxTileY)
 
-    if (firstVisibleTileX > lastVisibleTileX || firstVisibleTileY > lastVisibleTileY) {
-        return
-    }
-
-    val tileSetToUse = tileMap.tileSets.firstOrNull()
+    if (firstVisibleTileX > lastVisibleTileX || firstVisibleTileY > lastVisibleTileY) return
 
     tileMap.layers.forEach { layer ->
         if (layer.isVisible) {
@@ -321,15 +274,24 @@ private fun DrawScope.drawFullTileMapInternal(
                 if (y !in 0 until layer.height || y > maxTileY) continue
                 for (x in firstVisibleTileX..lastVisibleTileX) {
                     if (x !in 0 until layer.width || x > maxTileX) continue
-                    val tileIdToDraw = layer.getTileId(x, y)
-                    if (tileIdToDraw == TileMap.EMPTY_TILE_ID) continue
+
+                    val globalTileIdToDraw = layer.getTileId(x, y)
+                    // Use TileMap.EMPTY_TILE_ID for consistency
+                    if (globalTileIdToDraw == null || globalTileIdToDraw == TileMap.EMPTY_TILE_ID) continue
+
+                    // Use the imported top-level functions
+                    val tileSetId = extractTileSetId(globalTileIdToDraw)
+                    val localTileId = extractLocalTileId(globalTileIdToDraw)
+                    val targetTileSet = tileMap.tileSets[tileSetId]
+
                     drawMapTileInternal(
-                        tileSetToUse = tileSetToUse,
-                        tileId = tileIdToDraw,
+                        tileSetToUse = targetTileSet,
+                        localTileIdToDraw = localTileId,
                         mapX = x,
                         mapY = y,
                         tileWidthWorld = tileWidthWorld,
-                        tileHeightWorld = tileHeightWorld
+                        tileHeightWorld = tileHeightWorld,
+                        fallbackGlobalTileId = globalTileIdToDraw
                     )
                 }
             }
@@ -350,27 +312,38 @@ private fun DrawScope.drawFullTileMapInternal(
 
 private fun DrawScope.drawMapTileInternal(
     tileSetToUse: org.menagerie.tilemap.model.TileSet?,
-    tileId: Int?,
+    localTileIdToDraw: Int?,
     mapX: Int,
     mapY: Int,
     tileWidthWorld: Float,
-    tileHeightWorld: Float
+    tileHeightWorld: Float,
+    fallbackGlobalTileId: Int
 ) {
-    if (tileId == null || tileId == TileMap.EMPTY_TILE_ID) return
+    // localTileIdToDraw being -1 (from extraction of EMPTY_TILE_ID) is handled by the check below.
+    // The caller (drawFullTileMapInternal) already filters out TileMap.EMPTY_TILE_ID.
+    // So, if localTileIdToDraw is null or < 0 here, it implies an issue with a non-empty tile's ID.
+    if (localTileIdToDraw == null || localTileIdToDraw < 0) {
+        drawTileFallbackInternal(mapX * tileWidthWorld, mapY * tileHeightWorld, tileWidthWorld, tileHeightWorld, fallbackGlobalTileId)
+        return
+    }
+
     val dstLeft = mapX * tileWidthWorld
     val dstTop = mapY * tileHeightWorld
+
     if (tileSetToUse != null && tileSetToUse.isLoaded && tileSetToUse.sourceImage != null) {
         val tileSetImage = tileSetToUse.sourceImage
         val srcTileWidth = tileSetToUse.tileSize.width
         val srcTileHeight = tileSetToUse.tileSize.height
         val columnsInTileSet = tileSetToUse.columns
-        val localTileId = tileId
-        if (localTileId < 0 || localTileId >= tileSetToUse.totalTiles) {
-            drawTileFallbackInternal(dstLeft, dstTop, tileWidthWorld, tileHeightWorld, tileId)
+
+        if (localTileIdToDraw >= tileSetToUse.totalTiles) {
+            drawTileFallbackInternal(dstLeft, dstTop, tileWidthWorld, tileHeightWorld, fallbackGlobalTileId)
             return
         }
-        val srcRectX = (localTileId % columnsInTileSet) * srcTileWidth
-        val srcRectY = (localTileId / columnsInTileSet) * srcTileHeight
+
+        val srcRectX = (localTileIdToDraw % columnsInTileSet) * srcTileWidth
+        val srcRectY = (localTileIdToDraw / columnsInTileSet) * srcTileHeight
+
         drawImage(
             image = tileSetImage,
             srcOffset = IntOffset(srcRectX, srcRectY),
@@ -379,7 +352,7 @@ private fun DrawScope.drawMapTileInternal(
             dstSize = IntSize(tileWidthWorld.toInt(), tileHeightWorld.toInt())
         )
     } else {
-        drawTileFallbackInternal(dstLeft, dstTop, tileWidthWorld, tileHeightWorld, tileId)
+        drawTileFallbackInternal(dstLeft, dstTop, tileWidthWorld, tileHeightWorld, fallbackGlobalTileId)
     }
 }
 
@@ -388,12 +361,18 @@ private fun DrawScope.drawTileFallbackInternal(
     dstTop: Float,
     tileWidthWorld: Float,
     tileHeightWorld: Float,
-    tileId: Int,
+    globalTileId: Int,
 ) {
-    val tileColor = when (tileId % 5) {
+    // Ensure globalTileId is not TileMap.EMPTY_TILE_ID to avoid issues with modulo on negative numbers if EMPTY_TILE_ID is negative.
+    // If it is EMPTY_TILE_ID, maybe draw a specific color or just return.
+    // For now, let's assume if we reach here with EMPTY_TILE_ID, it's an unexpected state, but we'll try to color it.
+    val safeGlobalIdForColoring = if (globalTileId == TileMap.EMPTY_TILE_ID) 0 else globalTileId
+
+    val tileColor = when (safeGlobalIdForColoring.absoluteValue % 5) { // Use absoluteValue for safety with modulo
         0 -> Color.Blue; 1 -> Color.Green; 2 -> Color.Red
         3 -> Color.Yellow; else -> Color.Magenta
     }.copy(alpha = 0.5f)
+
     drawRect(
         color = tileColor,
         topLeft = Offset(dstLeft, dstTop),
@@ -416,6 +395,7 @@ private fun DrawScope.drawMapGridInternal(
     val gridEndX = (lastVisibleTileX + 1) * tileWidthWorld
     val gridEndY = (lastVisibleTileY + 1) * tileHeightWorld
     val gridStrokeWidth = (1f / currentViewZoom).coerceAtLeast(0.2f).coerceAtMost(1f)
+
     if (lastVisibleTileY >= firstVisibleTileY) {
         for (yGrid in firstVisibleTileY..(lastVisibleTileY + 1)) {
             val lineY = yGrid * tileHeightWorld
@@ -439,5 +419,3 @@ private fun DrawScope.drawMapGridInternal(
         }
     }
 }
-
-

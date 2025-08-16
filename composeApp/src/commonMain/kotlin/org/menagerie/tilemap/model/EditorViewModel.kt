@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import org.menagerie.tilemap.model.EditorSelection.*
 import org.menagerie.tilemap.view.toolbarViews.EditorTool
 
 // Assuming these are your actual default values.
@@ -278,7 +279,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
                         )
                     }
                     nextTileMap = newTileMap
-                    nextEditorSelection = EditorSelection.MapSelected(newTileMap)
+                    nextEditorSelection = MapSelected(newTileMap)
                 }
 
                 is PropertyUpdateAction.UpdateMapTilePixelSize -> {
@@ -289,7 +290,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
                         )
                         nextTileMap = newTileMap
                         if (nextEditorSelection is EditorSelection.MapSelected) {
-                            nextEditorSelection = EditorSelection.MapSelected(newTileMap)
+                            nextEditorSelection = MapSelected(newTileMap)
                         }
                     }
                 }
@@ -352,7 +353,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
                                         nextCurrentTileSet = updatedTsInstance
                                     }
                                     if (nextEditorSelection is EditorSelection.TileSetSelected && (nextEditorSelection as EditorSelection.TileSetSelected).tileset.id == targetTsId) {
-                                        nextEditorSelection = EditorSelection.TileSetSelected(updatedTsInstance)
+                                        nextEditorSelection = TileSetSelected(updatedTsInstance)
                                     }
 
                                     if (extractTileSetId(currentState.currentBrushId) == targetTsId) {
@@ -388,7 +389,39 @@ class TileMapEditorViewModel : PlatformViewModel() {
                         nextIsRequestingNewTileSetLoad = true
                     }
                 }
-                // TODO: Add other PropertyUpdateAction cases like UpdateTileSetName, UpdateLayerName, etc.
+                is PropertyUpdateAction.UpdateTileSetName -> {
+                    currentState.tileMap?.let { currentMapInstance ->
+                        currentMapInstance.tileSets[action.tileSetId]?.let { originalTileSet ->
+                            // Ensure the new name is not blank, provide a fallback if it is.
+                            val validatedNewName = action.newName.ifBlank { "Tileset_${action.tileSetId}" }
+
+                            val updatedTileSet = originalTileSet.copy(name = validatedNewName)
+
+                            val newTileSetsMap = currentMapInstance.tileSets.toMutableMap()
+                            newTileSetsMap[action.tileSetId] = updatedTileSet
+                            nextTileMap = currentMapInstance.copy(tileSets = newTileSetsMap)
+
+                            // If the updated tileset is the currently active one in the palette/selection
+                            if (nextCurrentTileSet?.id == action.tileSetId) {
+                                nextCurrentTileSet = updatedTileSet
+                            }
+                            if (nextEditorSelection is EditorSelection.TileSetSelected &&
+                                (nextEditorSelection as TileSetSelected).tileset.id == action.tileSetId
+                            ) {
+                                nextEditorSelection = EditorSelection.TileSetSelected(updatedTileSet)
+                            }
+                            nextPaletteError = null // Clear any potential previous error
+                        } ?: run {
+                            // Tileset ID not found, should ideally not happen if UI is correct
+                            nextPaletteError = "Error: Tileset with ID ${action.tileSetId} not found for name update."
+                            println("Error: Tileset with ID ${action.tileSetId} not found for name update.")
+                        }
+                    } ?: run {
+                        // No map loaded
+                        nextPaletteError = "No map loaded to update tileset name."
+                        println("Error: No map loaded to update tileset name.")
+                    }
+                }
             }
 
             currentState.copy(

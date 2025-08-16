@@ -32,4 +32,9 @@ sealed interface PropertyUpdateAction {
         val newTileHeightPx: Int,
         val intendedShape: TileShape // To help UI determine if user meant square or rectangle
     ) : PropertyUpdateAction
+
+    data class UpdateTileSetName(
+        val tileSetId: Int,
+        val newName: String
+    ) : PropertyUpdateAction
 }

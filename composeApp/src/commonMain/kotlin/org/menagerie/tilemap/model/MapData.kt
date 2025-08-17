@@ -2,352 +2,555 @@ package org.menagerie.tilemap.model
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.IntSize
+import kotlin.math.min
 
+// --- Global Constants for Tile ID composition ---
 const val TILESET_ID_BITS = 8
-const val LOCAL_TILE_ID_BITS = 16
+const val LOCAL_TILE_ID_BITS = 16 // Allows for up to 65536 local tiles per tileset
+const val LOCAL_TILE_ID_MASK = (1 shl LOCAL_TILE_ID_BITS) - 1
 
-const val LOCAL_TILE_ID_MASK = (1 shl LOCAL_TILE_ID_BITS) -1
+// --- Default values ---
+const val DEFAULT_TILE_PIXEL_WIDTH = 32
+const val DEFAULT_TILE_PIXEL_HEIGHT = 32
 
-fun composeGlobalTileId(tileSetID: Int, localTileID: Int,): Int {
-    require(tileSetID >= 0 && tileSetID < (1 shl TILESET_ID_BITS))
-    require(localTileID >= 0 && localTileID < (1 shl LOCAL_TILE_ID_BITS))
+// --- Helper functions for Global Tile IDs (TGIDs) ---
+fun composeGlobalTileId(tileSetID: Int, localTileID: Int): Int {
+    // Basic validation, can be enhanced (e.g. check against actual max tileset ID if known)
+    require(tileSetID >= 0 && tileSetID < (1 shl TILESET_ID_BITS)) { "TileSet ID $tileSetID is out of bounds." }
+    require(localTileID >= 0 && localTileID < (1 shl LOCAL_TILE_ID_BITS)) { "Local Tile ID $localTileID is out of bounds." }
     return (tileSetID shl LOCAL_TILE_ID_BITS) or localTileID
 }
 
 fun extractTileSetId(globalTileID: Int): Int {
-    if(globalTileID == TileMap.EMPTY_TILE_ID) return -1
+    if (globalTileID == TileMap.EMPTY_TILE_ID) return -1 // Use the constant from TileMap
     return globalTileID shr LOCAL_TILE_ID_BITS
 }
 
 fun extractLocalTileId(globalTileID: Int): Int {
-    if(globalTileID == TileMap.EMPTY_TILE_ID) return -1
-    return globalTileID and LOCAL_TILE_ID_BITS
+    if (globalTileID == TileMap.EMPTY_TILE_ID) return -1 // Use the constant from TileMap
+    return globalTileID and LOCAL_TILE_ID_MASK
 }
 
+// --- Enums ---
 enum class TileShape {
-    SQUARE,
-    RECTANGLE
+    SQUARE,       // Tiles where width == height, rendered as squares
+    RECTANGLE,    // Tiles where width can != height, rendered as rectangles
+    // Future possibilities:
+    // ISOMETRIC_DIAMOND,
+    // HEXAGON_POINTY_TOP,
+    // HEXAGON_FLAT_TOP
 }
+
+// --- Core Data Classes ---
 
 /**
- * A Single Tile from a Tile Set.
- * @property id Unique Identifier for a tile within a Tile Set. Can be non-unique between Tile Sets
- * @property image The Bitmap image of the Tile, generated from splicing the Tile Set
- * @property properties custom data map for properties of the tile (not sure what to put here yet but rather have it set up)
+ * Represents a single, unique tile definition within a TileSet.
+ * @property localId The identifier for this tile unique *within its TileSet*.
+ * @property image The pre-sliced ImageBitmap for this tile (optional, might be rendered on-the-fly).
+ * @property properties Custom key-value data associated with this tile (e.g., "collisionType": "solid").
  */
 data class Tile(
     val localId: Int,
-    val image: ImageBitmap? = null,
+    val image: ImageBitmap? = null, // Optional, can be derived at render time
     val properties: Map<String, Any> = emptyMap()
 )
 
 /**
- * A collection of Tiles.
- * @property name Descriptive Tile Set name
- * @property tileSize IntSize(32,32) for example
- * @property tiles Map of Tile.Id to Tiles
- * @property sourceImage source Bitmap Image from which Tiles are created
- * @property tileShape The shape of the tiles in this set, defaults to SQUARE.
- * @property columns Number of columns in the tileset image.
- * @property rows Number of rows in the tileset image.
+ * A collection of tiles, typically sliced from a single source image.
+ * Each TileSet has its own inherent tile dimensions and shape.
+ * @property id The unique identifier for this TileSet within the entire TileMap. (TSID)
+ * @property name A descriptive name for the TileSet (e.g., "Grass Textures", "Character Sprites").
+ * @property tileSize The pixel dimensions (width, height) of individual tiles *in this TileSet*.
+ * @property tiles A map of local tile IDs to Tile objects that belong to this TileSet.
+ * @property sourceImage The original ImageBitmap from which these tiles are derived.
+ * @property tileShape The geometric shape of tiles in this TileSet (e.g., SQUARE, RECTANGLE).
+ * @property columns The number of tile columns in the sourceImage.
+ * @property rows The number of tile rows in the sourceImage.
  */
 data class TileSet(
     val id: Int,
     val name: String,
     val tileSize: IntSize,
-    val tiles: Map<Int, Tile>,
-    val sourceImage: ImageBitmap? = null,
-    val tileShape: TileShape,
+    val tiles: Map<Int, Tile>, // Keyed by Tile.localId
+    val sourceImage: ImageBitmap?, // Null if not loaded or if tiles are defined abstractly
+    val tileShape: TileShape, // Defines how tiles from this set are shaped
     val columns: Int,
-    val rows: Int,
+    val rows: Int
 ) {
-    val totalTiles: Int = rows * columns
+    val totalTiles: Int get() = rows * columns
 
     val isLoaded: Boolean
         get() = sourceImage != null && tileSize.width > 0 && tileSize.height > 0 && columns > 0 && rows > 0
 
     fun getTileByLocalId(localId: Int): Tile? = tiles[localId]
-
 }
 
 /**
- * A single layer of the tile map (background, foreground, collision)
- * @property name Descriptive Name ie "Clutter"
- * @property tileIds List of Lists representing the grid of the Tiles as IDs
- * @property isVisible Whether to render the entire layer or not
- * @property properties Custom layer properties map
+ * A single layer of the tile map. Each layer defines its own grid dimensions,
+ * the pixel size and shape of its tiles, and its rendering properties.
+ *
+ * @property id Unique identifier for this layer within the TileMap.
+ * @property name Descriptive name for the layer (e.g., "Background", "Collision", "Player").
+ * @property layerGridWidth Number of tiles horizontally in this layer's own grid.
+ * @property layerGridHeight Number of tiles vertically in this layer's own grid.
+ * @property tilePixelWidth The width of a single tile in this layer, in pixels.
+ * @property tilePixelHeight The height of a single tile in this layer, in pixels.
+ * @property tileShape The geometric shape of tiles in this layer.
+ * @property data Array of Global Tile IDs (TGIDs) representing the tile data for this layer's grid.
+ *                  The size of this array must be `layerGridWidth * layerGridHeight`.
+ * @property isVisible Whether to render this layer.
+ * @property opacity Blending opacity for this layer (0.0f is fully transparent, 1.0f is fully opaque).
+ * @property offsetX Pixel offset for rendering this layer on the X-axis relative to the map's origin.
+ * @property offsetY Pixel offset for rendering this layer on the Y-axis relative to the map's origin.
+ * @property properties Custom key-value data associated with this layer (e.g., "parallaxFactor": 0.5).
  */
 data class MapLayer(
-    val name : String,
-    val width: Int,
-    val height: Int,
+    val id: Int,
+    val name: String,
+    val layerGridWidth: Int,
+    val layerGridHeight: Int,
+    val tilePixelWidth: Int,
+    val tilePixelHeight: Int,
+    val tileShape: TileShape,
+    val data: IntArray,
     val isVisible: Boolean = true,
-    val properties: Map<String, Any> = emptyMap(),
-    val data: IntArray
+    val opacity: Float = 1.0f,
+    val offsetX: Int = 0,
+    val offsetY: Int = 0,
+    val properties: Map<String, Any> = emptyMap()
 ) {
-    companion object {
-        fun createEmpty(name: String, width: Int, height: Int): MapLayer {
-            return MapLayer(name, width, height, true, data = IntArray(width * height) { TileMap.EMPTY_TILE_ID })
+    init {
+        require(layerGridWidth > 0 && layerGridHeight > 0) {
+            "Layer grid dimensions must be positive. Got width: $layerGridWidth, height: $layerGridHeight for layer '$name' (ID: $id)"
+        }
+        require(tilePixelWidth > 0 && tilePixelHeight > 0) {
+            "Layer tile pixel dimensions must be positive. Got width: $tilePixelWidth, height: $tilePixelHeight for layer '$name' (ID: $id)"
+        }
+        require(data.size == layerGridWidth * layerGridHeight) {
+            "Layer data array size (${data.size}) must match layerGridWidth ($layerGridWidth) * layerGridHeight ($layerGridHeight) = ${layerGridWidth * layerGridHeight} for layer '$name' (ID: $id)"
+        }
+        require(opacity in 0.0f..1.0f) {
+            "Layer opacity must be between 0.0 and 1.0. Got $opacity for layer '$name' (ID: $id)"
         }
     }
 
-    fun getTileId(x: Int, y: Int): Int? {
-        if (x < 0 || x >= width || y < 0 || y >= height) return null
-        return data[y * width + x]
+    companion object {
+        fun createEmpty(
+            id: Int,
+            name: String,
+            layerGridWidth: Int,
+            layerGridHeight: Int,
+            tilePixelWidth: Int = DEFAULT_TILE_PIXEL_WIDTH,
+            tilePixelHeight: Int = DEFAULT_TILE_PIXEL_HEIGHT,
+            tileShape: TileShape = TileShape.SQUARE,
+            offsetX: Int = 0,
+            offsetY: Int = 0,
+            isVisible: Boolean = true,
+            opacity: Float = 1.0f
+        ): MapLayer {
+            return MapLayer(
+                id = id,
+                name = name,
+                layerGridWidth = layerGridWidth.coerceAtLeast(1),
+                layerGridHeight = layerGridHeight.coerceAtLeast(1),
+                tilePixelWidth = tilePixelWidth.coerceAtLeast(1),
+                tilePixelHeight = tilePixelHeight.coerceAtLeast(1),
+                tileShape = tileShape,
+                data = IntArray(layerGridWidth.coerceAtLeast(1) * layerGridHeight.coerceAtLeast(1)) { TileMap.EMPTY_TILE_ID },
+                isVisible = isVisible,
+                opacity = opacity.coerceIn(0.0f, 1.0f),
+                offsetX = offsetX,
+                offsetY = offsetY
+            )
+        }
     }
 
+    private fun getTileIndex(x: Int, y: Int): Int = y * layerGridWidth + x
+
+    /** Returns the Global Tile ID (TGID) at the given (x,y) coordinates within this layer's grid.
+     * Returns `TileMap.EMPTY_TILE_ID` if coordinates are out of bounds. */
+    fun getTileId(x: Int, y: Int): Int {
+        if (x < 0 || x >= layerGridWidth || y < 0 || y >= layerGridHeight) {
+            return TileMap.EMPTY_TILE_ID
+        }
+        return data[getTileIndex(x, y)]
+    }
+
+    /** Returns a new MapLayer with the tile at (x,y) updated to `globalTileId`. */
     fun withTileAt(x: Int, y: Int, globalTileId: Int): MapLayer {
-        if (x < 0 || x >= width || y < 0 || y >= height) return this
+        if (x < 0 || x >= layerGridWidth || y < 0 || y >= layerGridHeight) return this
+        val index = getTileIndex(x, y)
+        if (data[index] == globalTileId) return this // No change needed
+
         val newData = data.copyOf()
-        newData[y * width + x] = globalTileId
+        newData[index] = globalTileId
         return this.copy(data = newData)
     }
 
-    fun withTilesAt( // << THIS IS THE FUNCTION
-        changes: List<Triple<Int, Int, Int>> // List of (x, y, newGlobalTileId)
-    ): MapLayer {
-        if (changes.isEmpty()) {
-            return this
-        }
+    /** Returns a new MapLayer with multiple tiles updated based on the `changes` list. */
+    fun withTilesAt(changes: List<Triple<Int, Int, Int>> /* (x, y, globalTileId) */): MapLayer {
+        if (changes.isEmpty()) return this
 
-        val newData = this.data.copyOf() // Work on a mutable copy
+        val newData = data.copyOf()
         var actualChangesMade = false
 
         for ((x, y, newGlobalTileId) in changes) {
-            if (x < 0 || x >= this.width || y < 0 || y >= this.height) {
-                // Invalid coordinates in changes, skip this specific change
-                continue
-            }
-
-            val index = y * this.width + x
-            if (newData[index] != newGlobalTileId) {
-                newData[index] = newGlobalTileId
-                actualChangesMade = true
+            if (x >= 0 && x < layerGridWidth && y >= 0 && y < layerGridHeight) {
+                val index = getTileIndex(x, y)
+                if (newData[index] != newGlobalTileId) {
+                    newData[index] = newGlobalTileId
+                    actualChangesMade = true
+                }
             }
         }
+        return if (actualChangesMade) this.copy(data = newData) else this
+    }
 
-        return if (actualChangesMade) {
-            this.copy(data = newData)
-        } else {
-            this // No actual changes needed
+    /** Creates a new MapLayer by resizing this layer's grid. Tile data is preserved where possible. */
+    fun resized(newGridWidth: Int, newGridHeight: Int): MapLayer {
+        val safeNewGridWidth = newGridWidth.coerceAtLeast(1)
+        val safeNewGridHeight = newGridHeight.coerceAtLeast(1)
+
+        if (safeNewGridWidth == this.layerGridWidth && safeNewGridHeight == this.layerGridHeight) return this
+
+        val newLayerData = IntArray(safeNewGridWidth * safeNewGridHeight) { TileMap.EMPTY_TILE_ID }
+        val copyWidth = min(this.layerGridWidth, safeNewGridWidth)
+        val copyHeight = min(this.layerGridHeight, safeNewGridHeight)
+
+        for (y_idx in 0 until copyHeight) {
+            for (x_idx in 0 until copyWidth) {
+                newLayerData[y_idx * safeNewGridWidth + x_idx] = getTileId(x_idx, y_idx)
+            }
         }
+        return this.copy(
+            layerGridWidth = safeNewGridWidth,
+            layerGridHeight = safeNewGridHeight,
+            data = newLayerData
+        )
+    }
+
+    /** Returns a new MapLayer with updated properties. */
+    fun withProperties(
+        newName: String? = null,
+        newTilePixelWidth: Int? = null,
+        newTilePixelHeight: Int? = null,
+        newTileShape: TileShape? = null,
+        newOffsetX: Int? = null,
+        newOffsetY: Int? = null,
+        newIsVisible: Boolean? = null,
+        newOpacity: Float? = null,
+        newCustomProperties: Map<String, Any>? = null
+    ): MapLayer {
+        return this.copy(
+            name = newName ?: this.name,
+            tilePixelWidth = newTilePixelWidth?.coerceAtLeast(1) ?: this.tilePixelWidth,
+            tilePixelHeight = newTilePixelHeight?.coerceAtLeast(1) ?: this.tilePixelHeight,
+            tileShape = newTileShape ?: this.tileShape,
+            offsetX = newOffsetX ?: this.offsetX,
+            offsetY = newOffsetY ?: this.offsetY,
+            isVisible = newIsVisible ?: this.isVisible,
+            opacity = newOpacity?.coerceIn(0.0f, 1.0f) ?: this.opacity,
+            properties = newCustomProperties ?: this.properties
+        )
     }
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other == null || this::class != other::class) return false
-
         other as MapLayer
-
-        if (name != other.name) return false
-        if (width != other.width) return false
-        if (height != other.height) return false
-        if (!data.contentEquals(other.data)) return false
-
-        return true
+        return id == other.id && name == other.name && layerGridWidth == other.layerGridWidth &&
+                layerGridHeight == other.layerGridHeight && tilePixelWidth == other.tilePixelWidth &&
+                tilePixelHeight == other.tilePixelHeight && tileShape == other.tileShape &&
+                isVisible == other.isVisible && opacity == other.opacity &&
+                offsetX == other.offsetX && offsetY == other.offsetY &&
+                properties == other.properties && data.contentEquals(other.data)
     }
 
     override fun hashCode(): Int {
-        var result = name.hashCode()
-        result = 31 * result + width
-        result = 31 * result + height
+        var result = id
+        result = 31 * result + name.hashCode()
+        result = 31 * result + layerGridWidth
+        result = 31 * result + layerGridHeight
+        result = 31 * result + tilePixelWidth
+        result = 31 * result + tilePixelHeight
+        result = 31 * result + tileShape.hashCode()
         result = 31 * result + data.contentHashCode()
+        result = 31 * result + isVisible.hashCode()
+        result = 31 * result + opacity.hashCode()
+        result = 31 * result + offsetX
+        result = 31 * result + offsetY
+        result = 31 * result + properties.hashCode()
         return result
     }
 }
 
 /**
- * The Entire Tile Map
- * @property mapWidth width of map in Tiles
- * @property mapHeight height of map in Tiles
- * @property tileWidthPx width of a single tile in pixels
- * @property tileHeightPx height of a single tile in pixels
- * @property layers List of Map Layers
- * @property tileSets List of Tile Sets
- * @property properties Custom properties of the entire Map
+ * Represents the entire tile map, acting as a container for layers and globally available TileSets.
+ * The map defines a primary canvas/viewport size, but layers can extend beyond these bounds.
+ *
+ * @property mapName The descriptive name of the map (e.g., "Level 1", "World Map").
+ * @property canvasPixelWidth The intended primary width of the map's viewport or canvas, in pixels.
+ * @property canvasPixelHeight The intended primary height of the map's viewport or canvas, in pixels.
+ * @property baseGridLogicalWidth (Optional) A reference logical grid width for the map, e.g.,
+ *                                 for default sizing of new layers or for map-wide grid tools.
+ * @property baseGridLogicalHeight (Optional) A reference logical grid height for the map.
+ * @property layers List of `MapLayer` objects that constitute this map, rendered in order.
+ * @property tileSets A map of TileSet IDs (TSIDs) to `TileSet` objects, globally available.
+ * @property properties Custom key-value data for the entire map (e.g., "backgroundColor": "#FF000000").
+ * @property nextTileSetIdCounter Counter for generating unique IDs for new TileSets.
+ * @property nextLayerIdCounter Counter for generating unique IDs for new MapLayers.
+ * @property activeLayerId The ID of the currently active/selected layer for editing. Can be null.
  */
-// In TileMapData.kt
 data class TileMap(
-    val mapWidth: Int, // Width of the map in number of tiles
-    val mapHeight: Int, // Height of the map in number of tiles
-    val tileWidthPx: Int, // Default/reference tile width in pixels for the map
-    val tileHeightPx: Int, // Default/reference tile height in pixels for the map
-    val layers: List<MapLayer>,
-    val tileSets: Map<Int, TileSet>, // Keyed by TileSet.id (TSID)
-    val tileShape: TileShape, // Default or predominant tile shape for the map
+    val mapName: String = "Untitled Map",
+    val canvasPixelWidth: Int,
+    val canvasPixelHeight: Int,
+    val baseGridLogicalWidth: Int? = null, // Optional: for reference or default sizing
+    val baseGridLogicalHeight: Int? = null, // Optional: for reference or default sizing
+    val layers: List<MapLayer> = emptyList(),
+    val tileSets: Map<Int, TileSet> = emptyMap(),
     val properties: Map<String, Any> = emptyMap(),
-    var nextTileSetIdCounter: Int = 0 // Counter for assigning new unique TSIDs
+    val nextTileSetIdCounter: Int = 0,
+    val nextLayerIdCounter: Int = 0,
+    val activeLayerId: Int? = null
 ) {
+    init {
+        require(canvasPixelWidth > 0 && canvasPixelHeight > 0) {
+            "Map canvas dimensions must be positive. Got width: $canvasPixelWidth, height: $canvasPixelHeight for map '$mapName'"
+        }
+        baseGridLogicalWidth?.let { require(it > 0) { "Base grid logical width must be positive if set." } }
+        baseGridLogicalHeight?.let { require(it > 0) { "Base grid logical height must be positive if set." } }
+    }
+
     companion object {
-        const val EMPTY_TILE_ID: Int = -1
+        const val EMPTY_TILE_ID: Int = -1 // Sentinel for an empty or no tile
 
         fun createEmpty(
-            width: Int,
-            height: Int,
-            tilePixelWidth: Int,
-            tilePixelHeight: Int,
-            defaultLayerName: String = "Ground",
-            tileShape: TileShape = TileShape.SQUARE // Good to have a default shape
+            mapName: String = "New Map",
+            canvasPixelWidth: Int,
+            canvasPixelHeight: Int,
+            baseGridLogicalWidth: Int? = canvasPixelWidth / DEFAULT_TILE_PIXEL_WIDTH, // Sensible default
+            baseGridLogicalHeight: Int? = canvasPixelHeight / DEFAULT_TILE_PIXEL_HEIGHT, // Sensible default
+            initialLayerName: String = "Layer 0",
+            initialLayerTilePixelWidth: Int = DEFAULT_TILE_PIXEL_WIDTH,
+            initialLayerTilePixelHeight: Int = DEFAULT_TILE_PIXEL_HEIGHT,
+            initialLayerTileShape: TileShape = TileShape.SQUARE
         ): TileMap {
+            val initialLayerId = 0
+            // Initial layer's grid can use the base logical grid, or fit the canvas if base grid is null.
+            val lGridW = (baseGridLogicalWidth ?: (canvasPixelWidth / initialLayerTilePixelWidth)).coerceAtLeast(1)
+            val lGridH = (baseGridLogicalHeight ?: (canvasPixelHeight / initialLayerTilePixelHeight)).coerceAtLeast(1)
+
             val emptyLayer = MapLayer.createEmpty(
-                name = defaultLayerName,
-                width = width,
-                height = height
+                id = initialLayerId,
+                name = initialLayerName,
+                layerGridWidth = lGridW,
+                layerGridHeight = lGridH,
+                tilePixelWidth = initialLayerTilePixelWidth,
+                tilePixelHeight = initialLayerTilePixelHeight,
+                tileShape = initialLayerTileShape
             )
             return TileMap(
-                mapWidth = width,
-                mapHeight = height,
-                tileWidthPx = tilePixelWidth,
-                tileHeightPx = tilePixelHeight,
+                mapName = mapName,
+                canvasPixelWidth = canvasPixelWidth.coerceAtLeast(1),
+                canvasPixelHeight = canvasPixelHeight.coerceAtLeast(1),
+                baseGridLogicalWidth = baseGridLogicalWidth?.coerceAtLeast(1),
+                baseGridLogicalHeight = baseGridLogicalHeight?.coerceAtLeast(1),
                 layers = listOf(emptyLayer),
-                tileSets = emptyMap(),
-                tileShape = tileShape,
-                properties = emptyMap(), // Initialize properties
-                nextTileSetIdCounter = 0
+                nextLayerIdCounter = 1, // Next available layer ID
+                activeLayerId = initialLayerId // Make the first layer active
             )
         }
+    }
 
-        /**
-         * Creates a new TileMap by resizing an existing one.
-         * Tile data (TGIDs) is preserved where the new dimensions overlap with the old.
-         * TGIDs remain valid as long as their corresponding TileSet and Local Tile ID still exist.
-         */
-        fun createResized(
-            originalMap: TileMap,
-            newWidth: Int,
-            newHeight: Int
-        ): TileMap {
-            val newLayers = mutableListOf<MapLayer>()
-
-            for (originalLayer in originalMap.layers) {
-                // Create new data array for the layer, initialized with EMPTY_TILE_ID
-                val newLayerData = IntArray(newWidth * newHeight) { EMPTY_TILE_ID }
-
-                // Determine the overlapping region to copy
-                val copyWidth = minOf(originalLayer.width, newWidth)
-                val copyHeight = minOf(originalLayer.height, newHeight)
-
-                for (y in 0 until copyHeight) {
-                    for (x in 0 until copyWidth) {
-                        // Get the TGID from the original layer
-                        val originalTgId = originalLayer.getTileId(x, y)
-                        if (originalTgId != null && originalTgId != EMPTY_TILE_ID) {
-                            // The TGID itself doesn't change.
-                            // Its validity depends on whether the TileSet (TSID part) and
-                            // the Local Tile (TLID part) still exist in originalMap.tileSets.
-                            // This function doesn't modify tilesets, so if a TGID was valid
-                            // in originalMap, it remains conceptually valid here.
-                            newLayerData[y * newWidth + x] = originalTgId
-                        }
-                    }
-                }
-                newLayers.add(
-                    originalLayer.copy(
-                        width = newWidth, // Update layer dimensions
-                        height = newHeight,
-                        data = newLayerData
-                    )
-                )
-            }
-
-            // TileSets, tileShape, properties, nextTileSetIdCounter are copied from the original map.
-            // If resizing could affect TileSet definitions (it usually doesn't directly),
-            // that would be a separate operation.
-            return originalMap.copy(
-                mapWidth = newWidth,
-                mapHeight = newHeight,
-                layers = newLayers.toList()
-                // tileSets, tileShape, properties, nextTileSetIdCounter are retained from originalMap.copy
-            )
-        }
-    } // End Companion Object
-
-    /**
-     * Finds a TileSet by its unique ID (TSID).
-     */
+    // --- Accessors ---
+    fun getLayerById(layerId: Int): MapLayer? = layers.find { it.id == layerId }
+    fun getActiveLayer(): MapLayer? = activeLayerId?.let { getLayerById(it) }
     fun findTileSet(tileSetId: Int): TileSet? = tileSets[tileSetId]
 
-    /**
-     * Retrieves the TileSet and the specific Tile data for given map coordinates and layer index.
-     * Returns null if no tile is at the location, or if IDs are invalid.
-     * The Tile object returned contains the localId and properties.
-     * Its 'image' field might be null if pre-slicing isn't done.
-     */
-    fun getTileAndSetFromCoordinates(layerIndex: Int, x: Int, y: Int): Pair<TileSet?, Tile?>? {
-        val layer = layers.getOrNull(layerIndex) ?: return null
-        val globalTileId = layer.getTileId(x, y) ?: return null // This is TGID
+    /** Retrieves the TileSet and Tile definition for a TGID from a specific layer's coordinates. */
+    fun getTileAndSetFromLayerCoordinates(layerId: Int, xInLayer: Int, yInLayer: Int): Pair<TileSet?, Tile?>? {
+        val layer = getLayerById(layerId) ?: return null
+        val globalTileId = layer.getTileId(xInLayer, yInLayer)
         if (globalTileId == EMPTY_TILE_ID) return null
 
         val tsId = extractTileSetId(globalTileId)
         val localTileId = extractLocalTileId(globalTileId)
 
-        if (tsId == -1 || localTileId == -1) { // Check if extraction resulted in invalid sentinels
-            // This might happen if EMPTY_TILE_ID was -1 and bitwise operations on it
-            // result in -1 for parts. Better to catch this.
-            return null
-        }
+        if (tsId == -1 || localTileId == -1) return null // Should not happen if TGID is valid
 
-        val tileSet = tileSets[tsId] // Find TileSet by TSID
-        val tile = tileSet?.getTileByLocalId(localTileId) // Get Tile by its local ID
-
+        val tileSet = tileSets[tsId]
+        val tile = tileSet?.getTileByLocalId(localTileId)
         return Pair(tileSet, tile)
     }
 
-    /**
-     * Returns a new TileMap with the tile at the specified layer, x, and y coordinates
-     * updated to newGlobalTileId (a TGID).
-     */
-    fun withTileAt(layerIndex: Int, x: Int, y: Int, newGlobalTileId: Int): TileMap {
-        if (layerIndex < 0 || layerIndex >= this.layers.size) {
-            // Consider logging or throwing an error for invalid layerIndex
-            return this
+    // --- Modifiers (return new TileMap instances) ---
+
+    fun withActiveLayer(layerId: Int?): TileMap {
+        return if (layerId == null || layers.any { it.id == layerId }) {
+            this.copy(activeLayerId = layerId)
+        } else {
+            // Invalid layerId, keep current active layer or log error. For safety, keep current.
+            this // Or: this.copy(activeLayerId = null) to explicitly deactivate
         }
-        val targetLayer = this.layers[layerIndex]
-        // Check bounds for the layer itself, though withTileAt on MapLayer also checks
-        if (y < 0 || y >= targetLayer.height || x < 0 || x >= targetLayer.width) {
-            // Consider logging or throwing an error
-            return this
-        }
-
-        val updatedLayer = targetLayer.withTileAt(x, y, newGlobalTileId)
-
-        // Only create new lists if the layer actually changed
-        // (withTileAt on MapLayer returns 'this' if no change)
-        if (updatedLayer === targetLayer) {
-            return this
-        }
-
-        val updatedLayers = this.layers.toMutableList().apply {
-            this[layerIndex] = updatedLayer
-        }.toList()
-
-        return this.copy(layers = updatedLayers)
     }
 
-    /**
-     * Returns a new TileMap with multiple tiles updated on a specific layer.
-     * Changes is a list of (x, y, newGlobalTileId).
-     */
-    fun withTilesAt(
-        layerIndex: Int,
-        changes: List<Triple<Int, Int, Int>> // List of (x, y, newGlobalTileId)
-    ): TileMap {
-        if (changes.isEmpty()) return this
-        if (layerIndex < 0 || layerIndex >= layers.size) {
-            // Consider logging or throwing an error for invalid layerIndex
-            return this
-        }
+    /** Updates the primary canvas/viewport dimensions of the map. */
+    fun withCanvasSize(newCanvasPixelWidth: Int, newCanvasPixelHeight: Int): TileMap {
+        return this.copy(
+            canvasPixelWidth = newCanvasPixelWidth.coerceAtLeast(1),
+            canvasPixelHeight = newCanvasPixelHeight.coerceAtLeast(1)
+        )
+    }
 
+    /** Updates the map's optional base logical grid dimensions. */
+    fun withBaseLogicalGrid(newLogicalWidth: Int?, newLogicalHeight: Int?): TileMap {
+        return this.copy(
+            baseGridLogicalWidth = newLogicalWidth?.coerceAtLeast(1),
+            baseGridLogicalHeight = newLogicalHeight?.coerceAtLeast(1)
+        )
+    }
+
+    /** Places or updates a single tile on a specific layer. */
+    fun withTileAt(layerId: Int, x: Int, y: Int, newGlobalTileId: Int): TileMap {
+        val layerIndex = layers.indexOfFirst { it.id == layerId }
+        if (layerIndex == -1) return this // Layer not found
         val targetLayer = layers[layerIndex]
-        val updatedLayer = targetLayer.withTilesAt(changes) // Uses the updated MapLayer.withTilesAt
+        val updatedLayer = targetLayer.withTileAt(x, y, newGlobalTileId)
+        if (updatedLayer === targetLayer) return this // No change
+        val updatedLayers = layers.toMutableList().apply { this[layerIndex] = updatedLayer }
+        return this.copy(layers = updatedLayers.toList())
+    }
 
-        // Only create new lists if the layer actually changed
-        if (updatedLayer === targetLayer) {
-            return this
+    /** Places or updates multiple tiles on a specific layer. */
+    fun withTilesAt(layerId: Int, changes: List<Triple<Int, Int, Int>>): TileMap {
+        if (changes.isEmpty()) return this
+        val layerIndex = layers.indexOfFirst { it.id == layerId }
+        if (layerIndex == -1) return this
+        val targetLayer = layers[layerIndex]
+        val updatedLayer = targetLayer.withTilesAt(changes)
+        if (updatedLayer === targetLayer) return this
+        val newLayers = layers.toMutableList().apply { this[layerIndex] = updatedLayer }
+        return this.copy(layers = newLayers.toList())
+    }
+
+    /** Adds a new layer to the map. */
+    fun withNewLayer(
+        name: String,
+        layerGridWidth: Int,
+        layerGridHeight: Int,
+        tilePixelWidth: Int = DEFAULT_TILE_PIXEL_WIDTH,
+        tilePixelHeight: Int = DEFAULT_TILE_PIXEL_HEIGHT,
+        tileShape: TileShape = TileShape.SQUARE,
+        offsetX: Int = 0,
+        offsetY: Int = 0,
+        isVisible: Boolean = true,
+        opacity: Float = 1.0f,
+        makeActive: Boolean = true
+    ): TileMap {
+        val newLayerId = this.nextLayerIdCounter
+        val newLayer = MapLayer.createEmpty(
+            id = newLayerId, name = name, layerGridWidth = layerGridWidth, layerGridHeight = layerGridHeight,
+            tilePixelWidth = tilePixelWidth, tilePixelHeight = tilePixelHeight, tileShape = tileShape,
+            offsetX = offsetX, offsetY = offsetY, isVisible = isVisible, opacity = opacity
+        )
+        val updatedLayers = layers + newLayer
+        return this.copy(
+            layers = updatedLayers,
+            nextLayerIdCounter = newLayerId + 1,
+            activeLayerId = if (makeActive) newLayerId else this.activeLayerId
+        )
+    }
+
+    /** Removes a layer from the map by its ID. */
+    fun withoutLayer(layerId: Int): TileMap {
+        if (layers.none { it.id == layerId }) return this // Layer not found
+        val updatedLayers = layers.filterNot { it.id == layerId }
+        var newActiveLayerId = this.activeLayerId
+        if (newActiveLayerId == layerId) {
+            newActiveLayerId = updatedLayers.firstOrNull()?.id // Activate next available, or null
+        }
+        return this.copy(
+            layers = updatedLayers,
+            activeLayerId = newActiveLayerId
+        )
+    }
+
+    /** Updates specified properties of a layer, including potentially resizing its grid. */
+    fun withUpdatedLayerProperties(
+        layerId: Int,
+        newName: String? = null,
+        newLayerGridWidth: Int? = null,
+        newLayerGridHeight: Int? = null,
+        newTilePixelWidth: Int? = null,
+        newTilePixelHeight: Int? = null,
+        newTileShape: TileShape? = null,
+        newOffsetX: Int? = null,
+        newOffsetY: Int? = null,
+        newIsVisible: Boolean? = null,
+        newOpacity: Float? = null,
+        newCustomProperties: Map<String, Any>? = null
+    ): TileMap {
+        val layerIndex = layers.indexOfFirst { it.id == layerId }
+        if (layerIndex == -1) return this
+
+        var targetLayer = layers[layerIndex]
+        var layerWasModified = false
+
+        // Handle grid resize first if dimensions are changing
+        if ((newLayerGridWidth != null && newLayerGridWidth != targetLayer.layerGridWidth) ||
+            (newLayerGridHeight != null && newLayerGridHeight != targetLayer.layerGridHeight)
+        ) {
+            targetLayer = targetLayer.resized(
+                newGridWidth = newLayerGridWidth ?: targetLayer.layerGridWidth,
+                newGridHeight = newLayerGridHeight ?: targetLayer.layerGridHeight
+            )
+            layerWasModified = true
         }
 
-        val newLayers = layers.toMutableList()
-        newLayers[layerIndex] = updatedLayer
-        return this.copy(layers = newLayers.toList())
+        // Apply other property changes
+        val originalPropertiesLayer = targetLayer
+        targetLayer = targetLayer.withProperties(
+            newName = newName, newTilePixelWidth = newTilePixelWidth, newTilePixelHeight = newTilePixelHeight,
+            newTileShape = newTileShape, newOffsetX = newOffsetX, newOffsetY = newOffsetY,
+            newIsVisible = newIsVisible, newOpacity = newOpacity, newCustomProperties = newCustomProperties
+        )
+        if (targetLayer !== originalPropertiesLayer) {
+            layerWasModified = true
+        }
+
+        if (!layerWasModified) return this
+
+        val updatedLayers = layers.toMutableList().apply { this[layerIndex] = targetLayer }
+        return this.copy(layers = updatedLayers.toList())
+    }
+
+    /** Adds or updates a TileSet in the map. */
+    fun withTileSet(tileSet: TileSet): TileMap {
+        val updatedTileSets = this.tileSets.toMutableMap()
+        updatedTileSets[tileSet.id] = tileSet // Assumes tileSet.id is correctly managed
+        return this.copy(
+            tileSets = updatedTileSets.toMap(),
+            // Ensure nextTileSetIdCounter is always ahead if adding a new one with a new ID
+            nextTileSetIdCounter = maxOf(this.nextTileSetIdCounter, tileSet.id + 1)
+        )
+    }
+
+    /** Removes a TileSet from the map. Does not automatically clean up TGIDs in layers. */
+    fun withoutTileSet(tileSetId: Int): TileMap {
+        if (!tileSets.containsKey(tileSetId)) return this
+        val updatedTileSets = tileSets - tileSetId
+        return this.copy(tileSets = updatedTileSets)
+    }
+
+    /** Changes the order of layers. `layerOrder` is a list of layer IDs in the new desired order. */
+    fun withReorderedLayers(layerOrder: List<Int>): TileMap {
+        if (layerOrder.size != layers.size || layerOrder.toSet() != layers.map { it.id }.toSet()) {
+            // Invalid order: either wrong number of layers or mismatched IDs.
+            // Consider logging an error. For now, return unchanged.
+            return this
+        }
+        val reorderedLayers = layerOrder.mapNotNull { id -> layers.find { it.id == id } }
+        return this.copy(layers = reorderedLayers)
     }
 }

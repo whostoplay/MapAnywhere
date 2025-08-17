@@ -30,18 +30,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.menagerie.tilemap.model.EditorSelection
+import org.menagerie.tilemap.model.LayerProperties // Assuming this data class exists
 import org.menagerie.tilemap.model.PropertyUpdateAction
 import org.menagerie.tilemap.model.TileMap
+// Import your LayerPropertiesView if it's in a different package
+// import org.menagerie.tilemap.view.LayerPropertiesView
 
 // Define TabKey for the static tabs
 private sealed interface PropertiesTabKey {
     data object MapTabKey : PropertiesTabKey
+    data object LayerTabKey : PropertiesTabKey // Added
     data object TileSetTabKey : PropertiesTabKey
-    // Add other static top-level property categories here if needed (e.g., LayerTabKey)
 }
-
-// These constants will be dynamic if tabs are conditional
-// We'll determine indices based on availableTabs list
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,10 +64,12 @@ fun PropertiesToolbar(
         } else {
             buildList {
                 add(PropertiesTabKey.MapTabKey to "Map")
+                // Layer tab is always shown if a map is loaded,
+                // as a map implies layers or the concept of a primary drawing surface.
+                add(PropertiesTabKey.LayerTabKey to "Layer")
                 if (hasTileSets) {
                     add(PropertiesTabKey.TileSetTabKey to "Tileset")
                 }
-                // Add other static tabs here: e.g., PropertiesTabKey.LayerTabKey to "Layer"
             }
         }
     }
@@ -76,13 +78,22 @@ fun PropertiesToolbar(
     val selectedTabIndex by remember(currentSelection, availableTabs) {
         derivedStateOf {
             if (availableTabs.isEmpty()) {
-                -1
+                -1 // No tabs available
             } else {
                 val currentTabKey = when (currentSelection) {
                     is EditorSelection.MapSelected -> PropertiesTabKey.MapTabKey
+                    is EditorSelection.LayerSelected -> PropertiesTabKey.LayerTabKey
                     is EditorSelection.TileSetSelected -> PropertiesTabKey.TileSetTabKey
-                    // is EditorSelection.LayerSelected -> PropertiesTabKey.LayerTabKey
-                    else -> PropertiesTabKey.MapTabKey // Default to map if no specific selection or selection not in tabs
+                    else -> { // Default selection logic
+                        // Try to default to Map tab if it exists, otherwise Layer, then first available.
+                        if (availableTabs.any { it.first == PropertiesTabKey.MapTabKey }) {
+                            PropertiesTabKey.MapTabKey
+                        } else if (availableTabs.any { it.first == PropertiesTabKey.LayerTabKey }) {
+                            PropertiesTabKey.LayerTabKey
+                        } else {
+                            availableTabs.firstOrNull()?.first // Fallback to the first tab's key
+                        }
+                    }
                 }
                 availableTabs.indexOfFirst { it.first == currentTabKey }.coerceAtLeast(0)
             }
@@ -93,38 +104,77 @@ fun PropertiesToolbar(
         if (tileMapInstance != null && availableTabs.isNotEmpty()) {
             val selectionIsValidForCurrentTabs = when (currentSelection) {
                 is EditorSelection.MapSelected -> availableTabs.any { it.first is PropertiesTabKey.MapTabKey }
+                is EditorSelection.LayerSelected -> availableTabs.any { it.first is PropertiesTabKey.LayerTabKey }
                 is EditorSelection.TileSetSelected -> availableTabs.any { it.first is PropertiesTabKey.TileSetTabKey }
-                // is EditorSelection.LayerSelected -> availableTabs.any { it.first is PropertiesTabKey.LayerTabKey }
-                else -> false // Any other selection type is not directly represented by a tab.
+                null -> true // Null selection is valid if there's no map or nothing to select
+                else -> false // Any other selection type is not directly represented by a main tab.
             }
 
             if (!selectionIsValidForCurrentTabs) {
-                // If the current selection isn't one that the current tabs directly represent
-                // (e.g. TileSetSelected but TileSet tab is now hidden),
-                // default to selecting the Map (if available).
-                if (availableTabs.any { it.first is PropertiesTabKey.MapTabKey } && currentSelection !is EditorSelection.MapSelected) {
+                // If the current selection isn't one that the current tabs directly represent,
+                // default to selecting the Map (if available), then Layer.
+                if (availableTabs.any { it.first is PropertiesTabKey.MapTabKey }) {
                     onSelectionChange(EditorSelection.MapSelected(tileMapInstance))
+                } else if (availableTabs.any { it.first is PropertiesTabKey.LayerTabKey }) {
+                    tileMapInstance.getActiveLayer()?.let { activeLayer ->
+                        onSelectionChange(EditorSelection.LayerSelected(
+                            LayerProperties(activeLayer.name, activeLayer.isVisible, activeLayer.id)
+                        ))
+                    }
                 }
             } else if (currentSelection is EditorSelection.TileSetSelected) {
                 if (!hasTileSets) {
-                    // TileSet was selected, but now there are no tilesets (e.g., last one deleted)
-                    // and the TileSet tab is gone. Revert to map selection.
                     if (availableTabs.any { it.first is PropertiesTabKey.MapTabKey }) {
                         onSelectionChange(EditorSelection.MapSelected(tileMapInstance))
+                    } else if (availableTabs.any { it.first is PropertiesTabKey.LayerTabKey }) {
+                        tileMapInstance.getActiveLayer()?.let { activeLayer ->
+                            onSelectionChange(EditorSelection.LayerSelected(
+                                LayerProperties(activeLayer.name, activeLayer.isVisible, activeLayer.id)
+                            ))
+                        }
                     }
                 } else if (currentSelection.tileset.id !in (tileMapInstance.tileSets.keys)) {
-                    // A specific TileSet was selected, but it no longer exists in the map.
-                    // Revert selection to the map.
                     if (availableTabs.any { it.first is PropertiesTabKey.MapTabKey }) {
                         onSelectionChange(EditorSelection.MapSelected(tileMapInstance))
+                    } // Potentially fallback to Layer as above if Map tab also disappears
+                }
+            } else if (currentSelection is EditorSelection.LayerSelected) {
+                // If a layer is selected, ensure it's still valid and matches the active layer in the map.
+                val activeMapLayerId = tileMapInstance.activeLayerId
+                val selectedLayerId = currentSelection.layer.layerId
+
+                if (tileMapInstance.layers.none { it.id == selectedLayerId }) {
+                    // Selected layer no longer exists, try to select the current active layer.
+                    tileMapInstance.getActiveLayer()?.let { currentActiveLayer ->
+                        onSelectionChange(EditorSelection.LayerSelected(
+                            LayerProperties(currentActiveLayer.name, currentActiveLayer.isVisible, currentActiveLayer.id)
+                        ))
+                    } ?: onSelectionChange(EditorSelection.MapSelected(tileMapInstance)) // Fallback to map
+                } else if (activeMapLayerId != null && selectedLayerId != activeMapLayerId) {
+                    // A layer is selected, but it's not the map's *active* layer.
+                    // This could happen if active layer changes outside toolbar. Resync.
+                    tileMapInstance.getActiveLayer()?.let { currentActiveLayer ->
+                        onSelectionChange(EditorSelection.LayerSelected(
+                            LayerProperties(currentActiveLayer.name, currentActiveLayer.isVisible, currentActiveLayer.id)
+                        ))
+                    }
+                }
+            } else if (currentSelection == null && tileMapInstance != null) {
+                // If there's a map but no selection, default to selecting the map or active layer
+                if (availableTabs.any { it.first is PropertiesTabKey.MapTabKey }) {
+                    onSelectionChange(EditorSelection.MapSelected(tileMapInstance))
+                } else if (availableTabs.any { it.first is PropertiesTabKey.LayerTabKey }) {
+                    tileMapInstance.getActiveLayer()?.let { activeLayer ->
+                        onSelectionChange(EditorSelection.LayerSelected(
+                            LayerProperties(activeLayer.name, activeLayer.isVisible, activeLayer.id)
+                        ))
                     }
                 }
             }
         } else if (tileMapInstance == null && currentSelection != null) {
-            // No map loaded, but there's a selection.
-            // This state should ideally be cleared by the ViewModel or parent Composable.
-            // For now, no direct action from toolbar if map is gone,
-            // but the tabs will be empty and content area will show "No map loaded".
+            // No map loaded, but there's a selection. Request parent to clear it.
+            // This could be onSelectionChange(null), but the ViewModel usually handles this.
+            // For now, toolbar assumes ViewModel will sync to a null selection if map is removed.
         }
     }
 
@@ -164,31 +214,38 @@ fun PropertiesToolbar(
                                                 onSelectionChange(EditorSelection.MapSelected(tileMapInstance))
                                             }
                                         }
+                                        is PropertiesTabKey.LayerTabKey -> {
+                                            if (tileMapInstance != null) {
+                                                // When Layer tab is clicked, select the map's active layer
+                                                tileMapInstance.getActiveLayer()?.let { activeLayer ->
+                                                    onSelectionChange(
+                                                        EditorSelection.LayerSelected(
+                                                            LayerProperties(activeLayer.name, activeLayer.isVisible, activeLayer.id)
+                                                        )
+                                                    )
+                                                } ?: run {
+                                                    // Fallback: if no active layer, but map exists, select map
+                                                    onSelectionChange(EditorSelection.MapSelected(tileMapInstance))
+                                                }
+                                            }
+                                        }
                                         is PropertiesTabKey.TileSetTabKey -> {
-                                            // This tab is only shown if hasTileSets is true.
-                                            // So tileMapInstance and tileMapInstance.tileSets should not be empty.
                                             if (currentSelection is EditorSelection.TileSetSelected &&
                                                 currentSelection.tileset.id in (tileMapInstance?.tileSets?.keys ?: emptySet())) {
-                                                // Already on a valid tileset, clicking tab re-affirms if needed,
-                                                // or could be a no-op if already selected.
-                                                // onSelectionChange(currentSelection) // usually not needed
+                                                // No change needed if already on a valid tileset
                                             } else {
-                                                // Not currently on a tileset, or selected is invalid; try to select the first one
                                                 tileMapInstance?.tileSets?.values?.firstOrNull()?.let { firstTileSet ->
                                                     onSelectionChange(EditorSelection.TileSetSelected(firstTileSet))
                                                 }
-                                                // If by some chance tileSets becomes empty between check and here,
-                                                // the LaunchedEffect should correct the selection.
                                             }
                                         }
-                                        // Handle clicks for other static tabs
                                     }
                                 },
                                 text = { Text(displayName, style = MaterialTheme.typography.labelMedium, maxLines = 1) }
                             )
                         }
                     }
-                } else {
+                } else { // No tabs, or selectedTabIndex is -1
                     Spacer(modifier = Modifier.weight(1f))
                     Text(
                         "Properties",
@@ -202,49 +259,65 @@ fun PropertiesToolbar(
         }
 
         if (isExpanded) {
-            if (availableTabs.isNotEmpty() && selectedTabIndex != -1) {
+            if (availableTabs.isNotEmpty() && selectedTabIndex != -1 && tileMapInstance != null) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Box(modifier = Modifier.padding(all = 12.dp).fillMaxSize()) {
                     when (currentSelection) {
                         is EditorSelection.MapSelected -> {
-                            MapPropertiesView(
+                            MapPropertiesView( // Assuming MapPropertiesView.kt
                                 tileMap = currentSelection.tileMap,
                                 onPropertyChanged = onSelectionPropertyChanged
                             )
                         }
-                        is EditorSelection.TileSetSelected -> {
-                            // This view will only be shown if the TileSetTab is visible and selected.
-                            // The LaunchedEffect tries to ensure that if this is the selection,
-                            // the corresponding tileset actually exists.
-                            if (hasTileSets && tileMapInstance?.tileSets?.containsKey(currentSelection.tileset.id) == true) {
-                                TileSetPropertiesView(
-                                    tileSet = currentSelection.tileset, // Could also fetch fresh from tileMapInstance
+                        is EditorSelection.LayerSelected -> {
+                            // Fetch the most up-to-date layer data from the tileMapInstance
+                            // using the ID from the currentSelection.
+                            val layerData = tileMapInstance.getLayerById(currentSelection.layer.layerId)
+                            if (layerData != null) {
+                                LayerPropertiesView( // Assuming LayerPropertiesView.kt
+                                    // Pass the full MapLayer object if your LayerPropertiesView expects it
+                                    // or just LayerProperties if that's what it needs.
+                                    // For full data, use layerData (MapLayer type)
+                                    layer = layerData,
                                     onPropertyChanged = onSelectionPropertyChanged
                                 )
                             } else {
-                                // Fallback content if, despite logic, we're in an inconsistent state.
-                                // Or, if currentSelection is TileSetSelected but the tab is hidden (should be handled by LaunchedEffect).
+                                // This case should ideally be prevented by the LaunchedEffect
+                                Text("Selected layer (ID: ${currentSelection.layer.layerId}) not found in the current map. Please select another item.", style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                        is EditorSelection.TileSetSelected -> {
+                            if (hasTileSets && tileMapInstance.tileSets.containsKey(currentSelection.tileset.id)) {
+                                // Fetch fresh to ensure data consistency
+                                val tileSetData = tileMapInstance.findTileSet(currentSelection.tileset.id)
+                                if (tileSetData != null) {
+                                    TileSetPropertiesView( // Assuming TileSetPropertiesView.kt
+                                        tileSet = tileSetData,
+                                        onPropertyChanged = onSelectionPropertyChanged
+                                    )
+                                } else {
+                                    Text("Tileset not available (ID: ${currentSelection.tileset.id}).")
+                                }
+                            } else {
                                 Text("Tileset not available or selection issue.")
                             }
                         }
-                        is EditorSelection.LayerSelected -> Text("Layer Properties (WIP) - Toolbar sees: ${currentSelection.layer.name}")
                         is EditorSelection.TileInstanceSelected -> Text("Tile Instance Properties (WIP)")
-                        null -> { // This case is when currentSelection is explicitly null
+                        null -> {
                             Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                                 Text(
-                                    if (tileMapInstance == null) "No map loaded"
-                                    else "Select an item to see its properties.",
+                                    "Select an item to see its properties.",
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             }
                         }
                     }
                 }
-            } else if (tileMapInstance == null || availableTabs.isEmpty()) { // Handles "No map loaded" or "No tabs to show"
+            } else { // Handles "No map loaded" or no tabs when expanded
                 Box(modifier = Modifier.fillMaxWidth().padding(16.dp).weight(1f), contentAlignment = Alignment.Center) {
                     Text(
                         if (tileMapInstance == null) "No map loaded"
-                        else "Select an item to see its properties or load a map.", // Or a more generic message
+                        else "Select an item to see its properties or load a map.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }

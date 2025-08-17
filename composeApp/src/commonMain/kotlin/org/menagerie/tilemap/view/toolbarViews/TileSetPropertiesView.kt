@@ -144,7 +144,7 @@ fun TileSetPropertiesView(
                 expanded = dropdownExpanded,
                 onDismissRequest = { dropdownExpanded = false }
             ) {
-                TileShape.values().forEach { shape ->
+                TileShape.entries.forEach { shape ->
                     DropdownMenuItem(
                         text = { Text(shape.name) },
                         onClick = {

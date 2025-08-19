@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowLeft
+import androidx.compose.material.icons.automirrored.filled.ArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,7 +33,9 @@ fun LayerManagementView(
     layers: List<MapLayer>,
     activeLayerId: Int?,
     onAddNewLayer: () -> Unit, // Receive the callback
-    onSelectLayer: (layerId: Int) -> Unit
+    onSelectLayer: (layerId: Int) -> Unit,
+    isExpanded: Boolean,
+    onToggleExpanded: () -> Unit,
 ) {
     Column(
         modifier = modifier
@@ -44,30 +48,48 @@ fun LayerManagementView(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Layers", style = MaterialTheme.typography.titleSmall, color = Color.White)
-            IconButton(onClick = onAddNewLayer) { // Use the passed callback
-                Icon(Icons.Filled.Add, contentDescription = "Add New Layer", tint = Color.White)
+            IconButton(onClick = onToggleExpanded) {
+                Icon(
+                    imageVector = if (isExpanded) Icons.AutoMirrored.Filled.ArrowLeft else Icons.AutoMirrored.Filled.ArrowRight,
+                    contentDescription = if (isExpanded) "Collapse Layers" else "Expand Layers",
+                    tint = Color.White // Or MaterialTheme.colorScheme.onSurface for better theming
+                )
+            }
+            if (isExpanded) { // Only show title and add button if expanded
+                Text("Layers", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                Spacer(Modifier.weight(1f)) // Use Spacer to push Add button to the end
+                IconButton(onClick = onAddNewLayer) {
+                    Icon(Icons.Filled.Add, contentDescription = "Add New Layer", tint = Color.White)
+                }
+            } else {
+                Spacer(Modifier.weight(1f)) // Ensure toggle button stays to the left when collapsed
             }
         }
         Spacer(Modifier.height(8.dp)) // Add some space after the header
         // --- END: Added Row for Title and Add Button ---
 
-        if (layers.isEmpty()) {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("No layers yet. Click '+' to add.", style = MaterialTheme.typography.bodyMedium)
-            }
-        } else {
-            LazyColumn(modifier = Modifier.weight(1f)) { // Ensure LazyColumn takes available space
-                items(layers, key = { it.id }) { layer ->
-                    LayerItem(
-                        layer = layer,
-                        isActive = layer.id == activeLayerId,
-                        onClick = { onSelectLayer(layer.id) }
-                    )
+        if (isExpanded) {
+            if (layers.isEmpty()) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text("No layers yet. Click '+' to add.", style = MaterialTheme.typography.bodyMedium)
+                }
+            } else {
+                LazyColumn(modifier = Modifier.weight(1f)) {
+                    items(layers, key = { it.id }) { layer ->
+                        LayerItem(
+                            layer = layer,
+                            isActive = layer.id == activeLayerId,
+                            onClick = { onSelectLayer(layer.id) }
+                        )
+                    }
                 }
             }
+            // TODO: Add controls for reordering, deleting, toggling visibility, etc. later
+        } else {
+            // Optional: You could put a vertical text "Layers" here if desired for the collapsed state
+            // Or leave it empty to just show the toggle button
+            Spacer(Modifier.weight(1f)) // Ensure the column still takes up space if needed
         }
-        // TODO: Add controls for reordering, deleting, toggling visibility, etc. later
     }
 }
 

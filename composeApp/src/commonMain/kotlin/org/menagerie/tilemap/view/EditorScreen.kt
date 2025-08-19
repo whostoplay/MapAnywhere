@@ -1,37 +1,38 @@
 package org.menagerie.tilemap.view
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add // Already here, good
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ScrollableTabRow
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
-import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import org.menagerie.tilemap.model.*
-import org.menagerie.tilemap.util.ImageDropArea
+import org.menagerie.tilemap.model.EditorSelection
+import org.menagerie.tilemap.model.Platform
+import org.menagerie.tilemap.model.PropertyUpdateAction
+import org.menagerie.tilemap.model.TileMap
+import org.menagerie.tilemap.model.TileMapEditorViewModel
+import org.menagerie.tilemap.model.TileSet
+import org.menagerie.tilemap.model.getCurrentPlatform
+import org.menagerie.tilemap.view.toolbarViews.EditorActionToolbar
 import org.menagerie.tilemap.view.toolbarViews.EditorTool
 import org.menagerie.tilemap.view.toolbarViews.PropertiesToolbar
-import org.menagerie.tilemap.view.toolbarViews.EditorActionToolbar
 
-private val ACTION_TOOLBAR_COLLAPSED_WIDTH = 56.dp
-private val PROPERTIES_TOOLBAR_COLLAPSED_WIDTH = 64.dp
+private val TOOLBAR_COLLAPSED_WIDTH = 50.dp
+
 private val LAYER_MANAGEMENT_VIEW_WIDTH = 200.dp
 
 
@@ -49,6 +50,8 @@ fun TileMapEditorView(
 
     var isActionToolbarExpanded by remember { mutableStateOf(true) }
     var isPropertiesToolbarExpanded by remember { mutableStateOf(true) }
+    var isLayerManagementViewExpanded by remember {mutableStateOf(true)}
+    var isPaletteOrDropAreaExpanded by remember {mutableStateOf(true)}
 
     val showImageDropAreaInPalette = uiState.isRequestingNewTileSetLoad || uiState.tileMap?.tileSets?.isEmpty() == true
 
@@ -67,6 +70,10 @@ fun TileMapEditorView(
         onToggleActionToolbar = { isActionToolbarExpanded = !isActionToolbarExpanded },
         isPropertiesToolbarExpanded = isPropertiesToolbarExpanded,
         onTogglePropertiesToolbar = { isPropertiesToolbarExpanded = !isPropertiesToolbarExpanded },
+        isLayerManagementViewExpanded = isLayerManagementViewExpanded,
+        onToggleLayerManagementView = { isLayerManagementViewExpanded = !isLayerManagementViewExpanded },
+        isPaletteOrDropAreaExpanded = isPaletteOrDropAreaExpanded,
+        onTogglePaletteOrDropArea = {isPaletteOrDropAreaExpanded = !isPaletteOrDropAreaExpanded},
         onToolSelected = { viewModel.selectTool(it) },
         onTilePaint = { layerId, x, y, previousGid ->
             viewModel.paintTile(layerId, x, y)
@@ -117,6 +124,10 @@ private fun EditorScreenLayout(
     onToggleActionToolbar: () -> Unit,
     isPropertiesToolbarExpanded: Boolean,
     onTogglePropertiesToolbar: () -> Unit,
+    isLayerManagementViewExpanded: Boolean,
+    onToggleLayerManagementView: () -> Unit,
+    isPaletteOrDropAreaExpanded: Boolean,
+    onTogglePaletteOrDropArea: () -> Unit,
     onToolSelected: (EditorTool) -> Unit,
     onTilePaint: (layerId: Int, x: Int, y: Int, previousGlobalTileId: Int) -> Unit,
     onCanvasReadyInit: (canvasSize: IntSize) -> Unit,
@@ -137,19 +148,21 @@ private fun EditorScreenLayout(
             onToolSelected = onToolSelected,
             isExpanded = isActionToolbarExpanded,
             onToggleExpanded = onToggleActionToolbar,
-            modifier = (if (isActionToolbarExpanded) Modifier else Modifier.width(ACTION_TOOLBAR_COLLAPSED_WIDTH))
+            modifier = (if (isActionToolbarExpanded) Modifier else Modifier.width(TOOLBAR_COLLAPSED_WIDTH))
                 .padding(end = 4.dp)
         )
 
         LayerManagementView(
             modifier = Modifier
                 .fillMaxHeight()
-                .width(LAYER_MANAGEMENT_VIEW_WIDTH)
+                .width(if(isLayerManagementViewExpanded) LAYER_MANAGEMENT_VIEW_WIDTH else TOOLBAR_COLLAPSED_WIDTH)
                 .padding(end = 4.dp),
             layers = tileMap?.layers ?: emptyList(),
             activeLayerId = tileMap?.activeLayerId,
             onAddNewLayer = onAddNewLayer,
-            onSelectLayer = onSelectLayer
+            onSelectLayer = onSelectLayer,
+            isExpanded = isLayerManagementViewExpanded,
+            onToggleExpanded = onToggleLayerManagementView,
         )
 
 
@@ -174,9 +187,10 @@ private fun EditorScreenLayout(
             )
 
             PaletteOrDropArea(
-                modifier = Modifier
+                modifier = if(isPaletteOrDropAreaExpanded){Modifier
                     .weight(0.3f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()} else {
+                    Modifier.height(TOOLBAR_COLLAPSED_WIDTH)},
                 allTileSetsInMap = tileMap?.tileSets,
                 currentActiveTileSet = currentActiveTileSetForPalette,
                 selectedTileIdInPalette = currentBrushId,
@@ -190,16 +204,16 @@ private fun EditorScreenLayout(
                 onAddNewTileSetRequested = onAddNewTileSetRequested,
                 showImageDropAreaAsContent = showImageDropAreaInPalette,
                 transientPaletteSuccessMessage = transientPaletteSuccessMessage,
+                isExpanded = isPaletteOrDropAreaExpanded,
+                onToggleExpanded = onTogglePaletteOrDropArea
             )
         }
 
         PropertiesToolbar(
             tileMapInstance = tileMap,
             currentSelection = currentEditorSelection,
-            // --- MODIFICATION START ---
             defaultNewTileSetWidth = newTileSetAssumedWidth,
             defaultNewTileSetHeight = newTileSetAssumedHeight,
-            // --- MODIFICATION END ---
             onSelectionChange = onSelectionChangeInToolbar,
             onSelectionPropertyChanged = onPropertyUpdate,
             isExpanded = isPropertiesToolbarExpanded,
@@ -207,7 +221,7 @@ private fun EditorScreenLayout(
             modifier = if (isPropertiesToolbarExpanded) {
                 Modifier.width(250.dp).padding(start = 4.dp)
             } else {
-                Modifier.width(PROPERTIES_TOOLBAR_COLLAPSED_WIDTH).padding(start = 4.dp)
+                Modifier.width(TOOLBAR_COLLAPSED_WIDTH).padding(start = 4.dp)
             }
         )
     }

@@ -29,6 +29,11 @@ sealed interface PropertyUpdateAction {
     // --- Map Actions ---
     data class UpdateMapSize(val newWidth: Int, val newHeight: Int) : PropertyUpdateAction
 
+    data class UpdateDefaultNewTileSetDimensions(
+        val newDefaultWidth: Int,
+        val newDefaultHeight: Int
+    ) : PropertyUpdateAction
+
     // --- Layer Actions ---
     data class UpdateLayerName(
         val layerId: Int,

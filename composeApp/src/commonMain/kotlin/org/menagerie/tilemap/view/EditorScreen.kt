@@ -100,6 +100,7 @@ fun TileMapEditorView(
     )
 }
 
+
 @Composable
 private fun EditorScreenLayout(
     tileMap: TileMap?,
@@ -127,9 +128,8 @@ private fun EditorScreenLayout(
     onPaletteTabSelected: (tileSet: TileSet) -> Unit,
     onAddNewTileSetRequested: () -> Unit,
     showImageDropAreaInPalette: Boolean,
-    // Layer Management Callbacks
-    onAddNewLayer: () -> Unit, // Receive the callback
-    onSelectLayer: (layerId: Int) -> Unit // Receive the callback
+    onAddNewLayer: () -> Unit,
+    onSelectLayer: (layerId: Int) -> Unit
 ) {
     Row(modifier = Modifier.fillMaxSize()) {
         EditorActionToolbar(
@@ -193,18 +193,21 @@ private fun EditorScreenLayout(
             )
         }
 
-        // 4. Properties Toolbar (Remains on the far right)
         PropertiesToolbar(
             tileMapInstance = tileMap,
             currentSelection = currentEditorSelection,
+            // --- MODIFICATION START ---
+            defaultNewTileSetWidth = newTileSetAssumedWidth,
+            defaultNewTileSetHeight = newTileSetAssumedHeight,
+            // --- MODIFICATION END ---
             onSelectionChange = onSelectionChangeInToolbar,
             onSelectionPropertyChanged = onPropertyUpdate,
             isExpanded = isPropertiesToolbarExpanded,
             onToggleExpanded = onTogglePropertiesToolbar,
             modifier = if (isPropertiesToolbarExpanded) {
-                Modifier.width(250.dp).padding(start = 4.dp) // Only start padding now
+                Modifier.width(250.dp).padding(start = 4.dp)
             } else {
-                Modifier.width(PROPERTIES_TOOLBAR_COLLAPSED_WIDTH).padding(start = 4.dp) // Only start padding
+                Modifier.width(PROPERTIES_TOOLBAR_COLLAPSED_WIDTH).padding(start = 4.dp)
             }
         )
     }

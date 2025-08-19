@@ -331,32 +331,17 @@ data class TileMap(
             canvasPixelHeight: Int,
             baseGridLogicalWidth: Int? = canvasPixelWidth / DEFAULT_TILE_PIXEL_WIDTH, // Sensible default
             baseGridLogicalHeight: Int? = canvasPixelHeight / DEFAULT_TILE_PIXEL_HEIGHT, // Sensible default
-            initialLayerName: String = "Layer 0",
-            initialLayerTilePixelWidth: Int = DEFAULT_TILE_PIXEL_WIDTH,
-            initialLayerTilePixelHeight: Int = DEFAULT_TILE_PIXEL_HEIGHT,
-            initialLayerTileShape: TileShape = TileShape.SQUARE
         ): TileMap {
             val initialLayerId = 0
             // Initial layer's grid can use the base logical grid, or fit the canvas if base grid is null.
-            val lGridW = (baseGridLogicalWidth ?: (canvasPixelWidth / initialLayerTilePixelWidth)).coerceAtLeast(1)
-            val lGridH = (baseGridLogicalHeight ?: (canvasPixelHeight / initialLayerTilePixelHeight)).coerceAtLeast(1)
 
-            val emptyLayer = MapLayer.createEmpty(
-                id = initialLayerId,
-                name = initialLayerName,
-                layerGridWidth = lGridW,
-                layerGridHeight = lGridH,
-                tilePixelWidth = initialLayerTilePixelWidth,
-                tilePixelHeight = initialLayerTilePixelHeight,
-                tileShape = initialLayerTileShape
-            )
             return TileMap(
                 mapName = mapName,
                 canvasPixelWidth = canvasPixelWidth.coerceAtLeast(1),
                 canvasPixelHeight = canvasPixelHeight.coerceAtLeast(1),
                 baseGridLogicalWidth = baseGridLogicalWidth?.coerceAtLeast(1),
                 baseGridLogicalHeight = baseGridLogicalHeight?.coerceAtLeast(1),
-                layers = listOf(emptyLayer),
+                layers = emptyList(),
                 nextLayerIdCounter = 1, // Next available layer ID
                 activeLayerId = initialLayerId // Make the first layer active
             )

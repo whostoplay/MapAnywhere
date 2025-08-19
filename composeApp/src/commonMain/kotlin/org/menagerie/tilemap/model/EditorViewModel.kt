@@ -332,25 +332,42 @@ class TileMapEditorViewModel : PlatformViewModel() {
     fun updateProperty(action: PropertyUpdateAction) {
         _uiState.update { currentState ->
             val currentMap = currentState.tileMap
-            if (currentMap == null && action !is PropertyUpdateAction.UpdateMapSize) {
+            // Early exit if no map is loaded for most actions, except for updating map size (which can create a map)
+            // or updating default new tileset dimensions (which is a global setting).
+            if (currentMap == null &&
+                action !is PropertyUpdateAction.UpdateMapSize &&
+                action !is PropertyUpdateAction.UpdateDefaultNewTileSetDimensions // Allow this action even if map is null
+            ) {
                 return@update currentState
             }
 
             var nextTileMap: TileMap? = currentMap
             var nextEditorSelection: EditorSelection? = currentState.currentEditorSelection
             var nextCurrentTileSet: TileSet? = currentState.currentTileSet
-            var nextPaletteError: String? = null
+            var nextPaletteError: String? = currentState.paletteError // Preserve existing error unless overwritten
             var nextIsRequestingNewTileSetLoad = currentState.isRequestingNewTileSetLoad
             var nextCurrentBrushId = currentState.currentBrushId
+            // --- MODIFICATION START ---
+            // Declare these to be updated by the new action
+            var nextNewTileSetAssumedWidth = currentState.newTileSetAssumedWidth
+            var nextNewTileSetAssumedHeight = currentState.newTileSetAssumedHeight
+            // --- MODIFICATION END ---
+
 
             when (action) {
                 is PropertyUpdateAction.UpdateMapSize -> {
                     val updatedMap = (nextTileMap ?: TileMap.createEmpty(
                         canvasPixelWidth = action.newWidth,
-                        canvasPixelHeight = action.newHeight)
+                        canvasPixelHeight = action.newHeight
+                    )
                             ).withCanvasSize(action.newWidth, action.newHeight)
                     nextTileMap = updatedMap
                     nextEditorSelection = MapSelected(updatedMap)
+                    // If this is the first map creation, and it has no tilesets, request one.
+                    if (updatedMap.tileSets.isEmpty()) {
+                        nextIsRequestingNewTileSetLoad = true
+                        // newTileSetAssumedWidth/Height will use current values (or defaults if never changed)
+                    }
                 }
                 is PropertyUpdateAction.UpdateTileSetDimensions -> {
                     val tileSetToUpdate = currentMap?.findTileSet(action.tileSetId)
@@ -386,11 +403,17 @@ class TileMapEditorViewModel : PlatformViewModel() {
                                 nextCurrentBrushId = TileMap.EMPTY_TILE_ID
                             }
 
+                            // This part was updating the *global default* assumed dimensions when a *specific* tileset's dimensions were updated.
+                            // This seems like a side-effect we might not want.
+                            // The global defaults should only be changed by the specific UpdateDefaultNewTileSetDimensions action.
+                            // I'm commenting it out based on our current goal.
+                            /*
                             _uiState.value = _uiState.value.copy(
                                 newTileSetAssumedWidth = action.newTileWidth,
                                 newTileSetAssumedHeight = action.newTileHeight
                             )
-                            nextIsRequestingNewTileSetLoad = false
+                            */
+                            nextIsRequestingNewTileSetLoad = false // Successfully updated/loaded a tileset (implicitly)
                             nextPaletteError = null
                         } else {
                             nextPaletteError = "Image (${sourceImg.width}x${sourceImg.height}) not divisible by new tile size (${action.newTileWidth}x${action.newTileHeight})."
@@ -473,6 +496,18 @@ class TileMapEditorViewModel : PlatformViewModel() {
                         }
                     }
                 }
+                // --- MODIFICATION START ---
+                is PropertyUpdateAction.UpdateDefaultNewTileSetDimensions -> {
+                    if (action.newDefaultWidth > 0 && action.newDefaultHeight > 0) {
+                        nextNewTileSetAssumedWidth = action.newDefaultWidth
+                        nextNewTileSetAssumedHeight = action.newDefaultHeight
+                        nextPaletteError = null // Clear any previous error if dimensions are valid
+                    } else {
+                        nextPaletteError = "Default tile dimensions must be positive."
+                    }
+                    // This action does not directly change the map, selection, or current tileset
+                }
+                // --- MODIFICATION END ---
             }
 
             currentState.copy(
@@ -481,7 +516,11 @@ class TileMapEditorViewModel : PlatformViewModel() {
                 currentTileSet = nextCurrentTileSet,
                 paletteError = nextPaletteError,
                 isRequestingNewTileSetLoad = nextIsRequestingNewTileSetLoad,
-                currentBrushId = nextCurrentBrushId
+                currentBrushId = nextCurrentBrushId,
+                // --- MODIFICATION START ---
+                newTileSetAssumedWidth = nextNewTileSetAssumedWidth,
+                newTileSetAssumedHeight = nextNewTileSetAssumedHeight
+                // --- MODIFICATION END ---
             )
         }
     }
@@ -595,8 +634,6 @@ class TileMapEditorViewModel : PlatformViewModel() {
                 isRequestingNewTileSetLoad = true,
                 paletteError = null,
                 transientPaletteSuccessMessage = null,
-                newTileSetAssumedWidth = DEFAULT_NEW_TILESET_TILE_WIDTH,
-                newTileSetAssumedHeight = DEFAULT_NEW_TILESET_TILE_HEIGHT
             )
         }
     }

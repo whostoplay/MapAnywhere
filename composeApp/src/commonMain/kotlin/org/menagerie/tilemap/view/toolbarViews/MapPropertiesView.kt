@@ -25,49 +25,43 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.menagerie.tilemap.model.PropertyUpdateAction
 import org.menagerie.tilemap.model.TileMap
+import org.menagerie.tilemap.model.canvasPixelHeight
+import org.menagerie.tilemap.model.canvasPixelWidth
 
 
 @Composable
 fun MapPropertiesView(
-    tileMap: TileMap,
+    tileMap: TileMap, // Keep tileMap for other properties like canvas size, layer/tileset count
+    currentDefaultNewLayerGridWidth: Int, // New parameter
+    currentDefaultNewLayerGridHeight: Int, // New parameter
     defaultNewTileSetWidth: Int,
     defaultNewTileSetHeight: Int,
     onPropertyChanged: (action: PropertyUpdateAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val currentMapLogicalWidth = tileMap.baseGridLogicalWidth ?: 0
-    val currentMapLogicalHeight = tileMap.baseGridLogicalHeight ?: 0
+    // Renamed state variables and updated their initialization
+    var defaultLayerGridWidthInput by remember(currentDefaultNewLayerGridWidth) { mutableStateOf(currentDefaultNewLayerGridWidth.toString()) }
+    var defaultLayerGridHeightInput by remember(currentDefaultNewLayerGridHeight) { mutableStateOf(currentDefaultNewLayerGridHeight.toString()) }
+    var defaultLayerDimValidationError by remember { mutableStateOf<String?>(null) }
 
-    var mapTilesWidthInput by remember(currentMapLogicalWidth) { mutableStateOf(currentMapLogicalWidth.toString()) }
-    var mapTilesHeightInput by remember(currentMapLogicalHeight) { mutableStateOf(currentMapLogicalHeight.toString()) }
-    var mapDimValidationError by remember { mutableStateOf<String?>(null) }
+    var defaultTileSetWidthInput by remember(defaultNewTileSetWidth) { mutableStateOf(defaultNewTileSetWidth.toString()) }
+    var defaultTileSetHeightInput by remember(defaultNewTileSetHeight) { mutableStateOf(defaultNewTileSetHeight.toString()) }
+    var defaultTileSetDimValidationError by remember { mutableStateOf<String?>(null) }
 
-    var defaultTileWidthInput by remember(defaultNewTileSetWidth) { mutableStateOf(defaultNewTileSetWidth.toString()) }
-    var defaultTileHeightInput by remember(defaultNewTileSetHeight) { mutableStateOf(defaultNewTileSetHeight.toString()) }
-    var defaultTileDimValidationError by remember { mutableStateOf<String?>(null) }
+    // FocusRequesters can keep similar names for now, or be renamed for clarity
+    val defaultLayerWidthFR = remember { FocusRequester() } // Renamed from mapWidthFR
+    val defaultLayerHeightFR = remember { FocusRequester() } // Renamed from mapHeightFR
+    val setDefaultLayerGridFR = remember { FocusRequester() } // Renamed from resizeMapFR
 
-    val mapWidthFR = remember { FocusRequester() }
-    val mapHeightFR = remember { FocusRequester() }
-    val resizeMapFR = remember { FocusRequester() }
-    val defaultTileWidthFR = remember { FocusRequester() }
-    val defaultTileHeightFR = remember { FocusRequester() }
-    val setDefaultDimensionsFR = remember { FocusRequester() }
+    val defaultTileSetWidthFR = remember { FocusRequester() } // Was defaultTileWidthFR
+    val defaultTileSetHeightFR = remember { FocusRequester() } // Was defaultTileHeightFR
+    val setDefaultTileSetDimFR = remember { FocusRequester() } // Was setDefaultDimensionsFR
 
-    LaunchedEffect(currentMapLogicalWidth, currentMapLogicalHeight) {
-        mapTilesWidthInput = currentMapLogicalWidth.toString()
-        mapTilesHeightInput = currentMapLogicalHeight.toString()
-        mapDimValidationError = null
-    }
-
-    LaunchedEffect(defaultNewTileSetWidth, defaultNewTileSetHeight) {
-        defaultTileWidthInput = defaultNewTileSetWidth.toString()
-        defaultTileHeightInput = defaultNewTileSetHeight.toString()
-        defaultTileDimValidationError = null
-    }
+    // LaunchedEffects will be updated in the next step
 
     LaunchedEffect(Unit) {
         try {
-            mapWidthFR.requestFocus()
+            defaultLayerWidthFR.requestFocus() // Update to new FR name
         } catch (e: Exception) {
             println("MapPropertiesView: Error during initial requestFocus: ${e.message}")
         }
@@ -81,62 +75,62 @@ fun MapPropertiesView(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = "Map Properties",
+            text = "Map Defaults", // Title adjusted
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 16.dp)
         )
 
+        // Section for Default New Layer Grid Dimensions
         Text(
-            "Base Logical Dimensions (New Layer Size in Number of Tiles):",
+            "Default New Layer Grid Size (Tiles):", // Label updated
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
         )
         OutlinedTextField(
-            value = mapTilesWidthInput,
+            value = defaultLayerGridWidthInput,
             onValueChange = {
-                mapTilesWidthInput = it.filter { char -> char.isDigit() }
-                mapDimValidationError = null
+                defaultLayerGridWidthInput = it.filter { char -> char.isDigit() }
+                defaultLayerDimValidationError = null
             },
-            label = { Text("Base Width in Tiles") },
+            label = { Text("Default Layer Width (Tiles)") }, // Label updated
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            isError = mapDimValidationError != null && "width" in mapDimValidationError!!.lowercase(),
+            isError = defaultLayerDimValidationError != null && "width" in defaultLayerDimValidationError!!.lowercase(),
             modifier = Modifier
                 .padding(vertical = 4.dp)
                 .fillMaxWidth()
-                .focusRequester(mapWidthFR)
+                .focusRequester(defaultLayerWidthFR)
                 .focusProperties {
-                    next = mapHeightFR
-                    // previous = ? // Consider if there's an element before mapWidthFR
+                    next = defaultLayerHeightFR
                 }
                 .onPreviewKeyEvent { keyEvent ->
-                    handleTabNavigation(keyEvent, null /* or previous element */, mapHeightFR)
+                    handleTabNavigation(keyEvent, null, defaultLayerHeightFR)
                 }
         )
         OutlinedTextField(
-            value = mapTilesHeightInput,
+            value = defaultLayerGridHeightInput,
             onValueChange = {
-                mapTilesHeightInput = it.filter { char -> char.isDigit() }
-                mapDimValidationError = null
+                defaultLayerGridHeightInput = it.filter { char -> char.isDigit() }
+                defaultLayerDimValidationError = null
             },
-            label = { Text("Base Height in Tiles") },
+            label = { Text("Default Layer Height (Tiles)") }, // Label updated
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             singleLine = true,
-            isError = mapDimValidationError != null && "height" in mapDimValidationError!!.lowercase(),
+            isError = defaultLayerDimValidationError != null && "height" in defaultLayerDimValidationError!!.lowercase(),
             modifier = Modifier
                 .padding(vertical = 4.dp)
                 .fillMaxWidth()
-                .focusRequester(mapHeightFR)
+                .focusRequester(defaultLayerHeightFR)
                 .focusProperties {
-                    next = resizeMapFR
-                    previous = mapWidthFR
+                    next = setDefaultLayerGridFR
+                    previous = defaultLayerWidthFR
                 }
                 .onPreviewKeyEvent { keyEvent ->
-                    handleTabNavigation(keyEvent, mapWidthFR, resizeMapFR)
+                    handleTabNavigation(keyEvent, defaultLayerWidthFR, setDefaultLayerGridFR)
                 }
         )
-        mapDimValidationError?.let {
+        defaultLayerDimValidationError?.let {
             Text(
                 text = it,
                 color = MaterialTheme.colorScheme.error,
@@ -146,84 +140,90 @@ fun MapPropertiesView(
         }
         Button(
             onClick = {
-                val newWidth = mapTilesWidthInput.toIntOrNull()
-                val newHeight = mapTilesHeightInput.toIntOrNull()
-                if (newWidth != null && newWidth > 0 && newHeight != null && newHeight > 0) {
-                    mapDimValidationError = null
-                    onPropertyChanged(PropertyUpdateAction.UpdateMapSize(newWidth, newHeight))
+                val newGridWidth = defaultLayerGridWidthInput.toIntOrNull()
+                val newGridHeight = defaultLayerGridHeightInput.toIntOrNull()
+                if (newGridWidth != null && newGridWidth > 0 && newGridHeight != null && newGridHeight > 0) {
+                    defaultLayerDimValidationError = null
+                    // Updated PropertyUpdateAction
+                    onPropertyChanged(
+                        PropertyUpdateAction.UpdateDefaultNewLayerGridDimensions(
+                            newGridWidth,
+                            newGridHeight
+                        )
+                    )
                 } else {
                     var errorMsg = ""
-                    if (newWidth == null || newWidth <= 0) errorMsg += "Invalid base width. "
-                    if (newHeight == null || newHeight <= 0) errorMsg += "Invalid base height."
-                    mapDimValidationError = errorMsg.trim()
+                    if (newGridWidth == null || newGridWidth <= 0) errorMsg += "Invalid default width. "
+                    if (newGridHeight == null || newGridHeight <= 0) errorMsg += "Invalid default height."
+                    defaultLayerDimValidationError = errorMsg.trim()
                 }
             },
             modifier = Modifier
-                .padding(top = 8.dp, bottom = 16.dp) // Added bottom padding
+                .padding(top = 8.dp, bottom = 16.dp)
                 .fillMaxWidth()
-                .focusRequester(resizeMapFR)
+                .focusRequester(setDefaultLayerGridFR)
                 .focusProperties {
-                    next = defaultTileWidthFR // Points to the next section
-                    previous = mapHeightFR
+                    next = defaultTileSetWidthFR // Points to the next section
+                    previous = defaultLayerHeightFR
                 }
                 .onPreviewKeyEvent { keyEvent ->
-                    handleTabNavigation(keyEvent, mapHeightFR, defaultTileWidthFR)
+                    handleTabNavigation(keyEvent, defaultLayerHeightFR, defaultTileSetWidthFR)
                 }
         ) {
-            Text("Set Base Logical Dimensions")
+            Text("Set Default Layer Grid") // Button text updated
         }
 
-        // --- MODIFICATION START: Default New Tileset Dimensions ---
+        // Section for Default New Tileset Dimensions (largely unchanged, but FR names updated)
         Text(
-            "Default New Tileset Dimensions (Pixels):",
+            "Default New Tileset Tile Size (Pixels):", // Label updated for clarity
             style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp, top = 8.dp) // Added top padding
+            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp, top = 8.dp)
         )
         OutlinedTextField(
-            value = defaultTileWidthInput,
+            value = defaultTileSetWidthInput, // Renamed from defaultTileWidthInput
             onValueChange = {
-                defaultTileWidthInput = it.filter { char -> char.isDigit() }
-                defaultTileDimValidationError = null
+                defaultTileSetWidthInput = it.filter { char -> char.isDigit() }
+                defaultTileSetDimValidationError = null
             },
             label = { Text("Default Tile Width (px)") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            isError = defaultTileDimValidationError != null && "width" in defaultTileDimValidationError!!.lowercase(),
+            isError = defaultTileSetDimValidationError != null && "width" in defaultTileSetDimValidationError!!.lowercase(),
             modifier = Modifier
                 .padding(vertical = 4.dp)
                 .fillMaxWidth()
-                .focusRequester(defaultTileWidthFR)
+                .focusRequester(defaultTileSetWidthFR)
                 .focusProperties {
-                    next = defaultTileHeightFR
-                    previous = resizeMapFR // Previous is the "Set Base Logical Dimensions" button
+                    next = defaultTileSetHeightFR
+                    previous = setDefaultLayerGridFR // Previous is the "Set Default Layer Grid" button
                 }
                 .onPreviewKeyEvent { keyEvent ->
-                    handleTabNavigation(keyEvent, resizeMapFR, defaultTileHeightFR)
+                    handleTabNavigation(keyEvent, setDefaultLayerGridFR, defaultTileSetHeightFR)
                 }
         )
         OutlinedTextField(
-            value = defaultTileHeightInput,
+            value = defaultTileSetHeightInput, // Renamed from defaultTileHeightInput
             onValueChange = {
-                defaultTileHeightInput = it.filter { char -> char.isDigit() }
-                defaultTileDimValidationError = null
+                defaultTileSetHeightInput = it.filter { char -> char.isDigit() }
+                defaultTileSetDimValidationError = null
             },
             label = { Text("Default Tile Height (px)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             singleLine = true,
-            isError = defaultTileDimValidationError != null && "height" in defaultTileDimValidationError!!.lowercase(),
+            isError = defaultTileSetDimValidationError != null && "height" in defaultTileSetDimValidationError!!.lowercase(),
             modifier = Modifier
                 .padding(vertical = 4.dp)
                 .fillMaxWidth()
-                .focusRequester(defaultTileHeightFR)
+                .focusRequester(defaultTileSetHeightFR)
                 .focusProperties {
-                    next = setDefaultDimensionsFR
-                    previous = defaultTileWidthFR
+                    next = setDefaultTileSetDimFR
+                    previous = defaultTileSetWidthFR
                 }
                 .onPreviewKeyEvent { keyEvent ->
-                    handleTabNavigation(keyEvent, defaultTileWidthFR, setDefaultDimensionsFR)
+                    handleTabNavigation(keyEvent, defaultTileSetWidthFR, setDefaultTileSetDimFR)
                 }
         )
-        defaultTileDimValidationError?.let {
+        defaultTileSetDimValidationError?.let {
             Text(
                 text = it,
                 color = MaterialTheme.colorScheme.error,
@@ -233,10 +233,10 @@ fun MapPropertiesView(
         }
         Button(
             onClick = {
-                val newDefaultWidth = defaultTileWidthInput.toIntOrNull()
-                val newDefaultHeight = defaultTileHeightInput.toIntOrNull()
+                val newDefaultWidth = defaultTileSetWidthInput.toIntOrNull()
+                val newDefaultHeight = defaultTileSetHeightInput.toIntOrNull()
                 if (newDefaultWidth != null && newDefaultWidth > 0 && newDefaultHeight != null && newDefaultHeight > 0) {
-                    defaultTileDimValidationError = null
+                    defaultTileSetDimValidationError = null
                     onPropertyChanged(
                         PropertyUpdateAction.UpdateDefaultNewTileSetDimensions(
                             newDefaultWidth,
@@ -247,41 +247,42 @@ fun MapPropertiesView(
                     var errorMsg = ""
                     if (newDefaultWidth == null || newDefaultWidth <= 0) errorMsg += "Invalid default width. "
                     if (newDefaultHeight == null || newDefaultHeight <= 0) errorMsg += "Invalid default height."
-                    defaultTileDimValidationError = errorMsg.trim()
+                    defaultTileSetDimValidationError = errorMsg.trim()
                 }
             },
             modifier = Modifier
                 .padding(top = 8.dp, bottom = 8.dp)
                 .fillMaxWidth()
-                .focusRequester(setDefaultDimensionsFR)
+                .focusRequester(setDefaultTileSetDimFR)
                 .focusProperties {
-                    // next = ? // What comes after this? If nothing interactive, can be null.
-                    // For now, assume it's the end of interactive elements in this form.
-                    // If there's an element after the informational text that is focusable, link it here.
-                    previous = defaultTileHeightFR
+                    // next = ? // For now, assume it's the end of interactive elements in this form.
+                    previous = defaultTileSetHeightFR
                 }
                 .onPreviewKeyEvent { keyEvent ->
-                    // For now, the 'next' is null, meaning Tab will go to the next focusable element on the screen
-                    // or cycle. 'Shift+Tab' goes to defaultTileHeightFR.
-                    handleTabNavigation(keyEvent, defaultTileHeightFR, null /* or next element */)
+                    handleTabNavigation(keyEvent, defaultTileSetHeightFR, null)
                 }
         ) {
-            Text("Set Default New Tileset Dimensions")
+            Text("Set Default Tileset Tile Size") // Button text updated
         }
-        // --- MODIFICATION END ---
 
-        Divider(modifier = Modifier.padding(vertical = 16.dp))
+        HorizontalDivider(
+            modifier = Modifier.padding(vertical = 16.dp),
+            thickness = DividerDefaults.Thickness,
+            color = DividerDefaults.color
+        )
 
-        // Informational display
+        // Informational display (will be updated in a later step)
         Text(
             "Map Canvas: ${tileMap.canvasPixelWidth}px x ${tileMap.canvasPixelHeight}px",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        // Text for "Current Base Grid" will be updated to "Default New Layer Grid"
         Text(
-            "Current Base Grid: ${currentMapLogicalWidth} tiles x ${currentMapLogicalHeight} tiles",
+            "Default New Layer Grid: $currentDefaultNewLayerGridWidth tiles x $currentDefaultNewLayerGridHeight tiles", // Updated
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp) // Added top padding for consistency
         )
         Text(
             "Number of Layers: ${tileMap.layers.size}",
@@ -295,17 +296,16 @@ fun MapPropertiesView(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp)
         )
-        // --- MODIFICATION START: Display current default new tileset dimensions ---
         Text(
-            "Default New Tileset Size: ${defaultNewTileSetWidth}px x ${defaultNewTileSetHeight}px",
+            "Default New Tileset Tile Size: ${defaultNewTileSetWidth}px x ${defaultNewTileSetHeight}px", // Updated
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp)
         )
-        // --- MODIFICATION END ---
     }
 }
 
+// handleTabNavigation function remains the same
 fun handleTabNavigation(
     keyEvent: KeyEvent,
     previousRequester: FocusRequester?,
@@ -321,3 +321,4 @@ fun handleTabNavigation(
     }
     return false
 }
+

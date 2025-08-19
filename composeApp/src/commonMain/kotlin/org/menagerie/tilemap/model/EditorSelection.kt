@@ -2,13 +2,13 @@ package org.menagerie.tilemap.model
 
 data class LayerProperties(val name: String, val isVisible: Boolean, val layerId: Int)
 
-data class TilesetProperties(
-    val name: String,
-    val sourceImageName: String,
-    val tileCount: Int,
-    val tileWidth: Int,
-    val tileHeight: Int
-)
+//data class TilesetProperties(
+//    val name: String,
+//    val sourceImageName: String,
+//    val tileCount: Int,
+//    val tileWidth: Int,
+//    val tileHeight: Int
+//)
 
 data class TileInstanceProperties(
     val globalTileID: Int,
@@ -27,12 +27,15 @@ sealed interface EditorSelection {
 
 sealed interface PropertyUpdateAction {
     // --- Map Actions ---
-    data class UpdateMapSize(val newWidth: Int, val newHeight: Int) : PropertyUpdateAction
-
     data class UpdateDefaultNewTileSetDimensions(
         val newDefaultWidth: Int,
         val newDefaultHeight: Int
     ) : PropertyUpdateAction
+
+    data class UpdateDefaultNewLayerGridDimensions(
+        val newDefaultGridWidth: Int,
+        val newDefaultGridHeight: Int
+    ) : PropertyUpdateAction //
 
     // --- Layer Actions ---
     data class UpdateLayerName(

@@ -13,8 +13,8 @@ import org.menagerie.tilemap.view.toolbarViews.EditorTool // Assuming this path
 // ViewModel specific defaults
 const val DEFAULT_NEW_TILESET_TILE_WIDTH = 32
 const val DEFAULT_NEW_TILESET_TILE_HEIGHT = 32
-const val INITIAL_CANVAS_WIDTH_PX = 2056
-const val INITIAL_CANVAS_HEIGHT_PX = 2056
+// const val INITIAL_CANVAS_WIDTH_PX = 2056 // No longer directly used for map creation
+// const val INITIAL_CANVAS_HEIGHT_PX = 2056 // No longer directly used for map creation
 
 open class PlatformViewModel // Placeholder for potential platform-specific ViewModel base
 
@@ -43,12 +43,12 @@ class TileMapEditorViewModel : PlatformViewModel() {
     }
 
     private fun createNewTileMap(
-        canvasWidth: Int = INITIAL_CANVAS_WIDTH_PX,
-        canvasHeight: Int = INITIAL_CANVAS_HEIGHT_PX
+        initialDefaultLayerGridWidth: Int = DEFAULT_LAYER_GRID_WIDTH,
+        initialDefaultLayerGridHeight: Int = DEFAULT_LAYER_GRID_HEIGHT
     ) {
         val newMap = TileMap.createEmpty(
-            canvasPixelWidth = canvasWidth,
-            canvasPixelHeight = canvasHeight
+            initialDefaultNewLayerGridWidth = initialDefaultLayerGridWidth,
+            initialDefaultNewLayerGridHeight = initialDefaultLayerGridHeight
         )
         _uiState.update {
             val needsTileset = newMap.tileSets.isEmpty()
@@ -69,24 +69,10 @@ class TileMapEditorViewModel : PlatformViewModel() {
         val currentMap = _uiState.value.tileMap
 
         if (currentMap == null) {
-            createNewTileMap(canvasActualSize.width, canvasActualSize.height)
-        } else {
-            if (currentMap.canvasPixelWidth != canvasActualSize.width ||
-                currentMap.canvasPixelHeight != canvasActualSize.height
-            ) {
-                val updatedMap = currentMap.withCanvasSize(canvasActualSize.width, canvasActualSize.height)
-                _uiState.update {
-                    it.copy(
-                        tileMap = updatedMap,
-                        currentEditorSelection = if (it.currentEditorSelection is MapSelected || it.currentEditorSelection == null) {
-                            MapSelected(updatedMap)
-                        } else {
-                            it.currentEditorSelection
-                        }
-                    )
-                }
-            }
+            createNewTileMap()
+            // No longer creating/resizing map based on canvasActualSize directly
         }
+        // Removed logic that resized the map based on canvasActualSize
     }
 
     fun selectTool(tool: EditorTool) {
@@ -332,11 +318,9 @@ class TileMapEditorViewModel : PlatformViewModel() {
     fun updateProperty(action: PropertyUpdateAction) {
         _uiState.update { currentState ->
             val currentMap = currentState.tileMap
-            // Early exit if no map is loaded for most actions, except for updating map size (which can create a map)
-            // or updating default new tileset dimensions (which is a global setting).
             if (currentMap == null &&
-                action !is PropertyUpdateAction.UpdateMapSize &&
-                action !is PropertyUpdateAction.UpdateDefaultNewTileSetDimensions // Allow this action even if map is null
+                action !is PropertyUpdateAction.UpdateDefaultNewTileSetDimensions &&
+                action !is PropertyUpdateAction.UpdateDefaultNewLayerGridDimensions
             ) {
                 return@update currentState
             }
@@ -344,29 +328,27 @@ class TileMapEditorViewModel : PlatformViewModel() {
             var nextTileMap: TileMap? = currentMap
             var nextEditorSelection: EditorSelection? = currentState.currentEditorSelection
             var nextCurrentTileSet: TileSet? = currentState.currentTileSet
-            var nextPaletteError: String? = currentState.paletteError // Preserve existing error unless overwritten
+            var nextPaletteError: String? = currentState.paletteError
             var nextIsRequestingNewTileSetLoad = currentState.isRequestingNewTileSetLoad
             var nextCurrentBrushId = currentState.currentBrushId
-            // --- MODIFICATION START ---
-            // Declare these to be updated by the new action
             var nextNewTileSetAssumedWidth = currentState.newTileSetAssumedWidth
             var nextNewTileSetAssumedHeight = currentState.newTileSetAssumedHeight
-            // --- MODIFICATION END ---
 
 
             when (action) {
-                is PropertyUpdateAction.UpdateMapSize -> {
-                    val updatedMap = (nextTileMap ?: TileMap.createEmpty(
-                        canvasPixelWidth = action.newWidth,
-                        canvasPixelHeight = action.newHeight
-                    )
-                            ).withCanvasSize(action.newWidth, action.newHeight)
-                    nextTileMap = updatedMap
-                    nextEditorSelection = MapSelected(updatedMap)
-                    // If this is the first map creation, and it has no tilesets, request one.
-                    if (updatedMap.tileSets.isEmpty()) {
-                        nextIsRequestingNewTileSetLoad = true
-                        // newTileSetAssumedWidth/Height will use current values (or defaults if never changed)
+                // PropertyUpdateAction.UpdateMapSize case was removed here
+                is PropertyUpdateAction.UpdateDefaultNewLayerGridDimensions -> {
+                    if (action.newDefaultGridWidth > 0 && action.newDefaultGridHeight > 0) {
+                        nextTileMap = currentMap?.withDefaultNewLayerGridDimensions(
+                            newGridWidth = action.newDefaultGridWidth,
+                            newGridHeight = action.newDefaultGridHeight
+                        )
+                        if (nextTileMap != null && nextEditorSelection is MapSelected) {
+                            nextEditorSelection = MapSelected(nextTileMap)
+                        }
+                        nextPaletteError = null
+                    } else {
+                        nextPaletteError = "Default new layer grid dimensions must be positive."
                     }
                 }
                 is PropertyUpdateAction.UpdateTileSetDimensions -> {
@@ -392,7 +374,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
                                 rows = newRows,
                                 tiles = newTiles
                             )
-                            nextTileMap = currentMap?.withTileSet(updatedTs)
+                            nextTileMap = currentMap.withTileSet(updatedTs)
 
                             if (nextCurrentTileSet?.id == action.tileSetId) nextCurrentTileSet = updatedTs
                             if (nextEditorSelection is TileSetSelected && nextEditorSelection.tileset.id == action.tileSetId) {
@@ -402,18 +384,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
                             if (extractTileSetId(nextCurrentBrushId) == action.tileSetId && extractLocalTileId(nextCurrentBrushId) >= updatedTs.totalTiles) {
                                 nextCurrentBrushId = TileMap.EMPTY_TILE_ID
                             }
-
-                            // This part was updating the *global default* assumed dimensions when a *specific* tileset's dimensions were updated.
-                            // This seems like a side-effect we might not want.
-                            // The global defaults should only be changed by the specific UpdateDefaultNewTileSetDimensions action.
-                            // I'm commenting it out based on our current goal.
-                            /*
-                            _uiState.value = _uiState.value.copy(
-                                newTileSetAssumedWidth = action.newTileWidth,
-                                newTileSetAssumedHeight = action.newTileHeight
-                            )
-                            */
-                            nextIsRequestingNewTileSetLoad = false // Successfully updated/loaded a tileset (implicitly)
+                            nextIsRequestingNewTileSetLoad = false
                             nextPaletteError = null
                         } else {
                             nextPaletteError = "Image (${sourceImg.width}x${sourceImg.height}) not divisible by new tile size (${action.newTileWidth}x${action.newTileHeight})."
@@ -430,7 +401,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
                             newTilePixelHeight = action.newTileHeightPx,
                             newTileShape = action.intendedShape
                         )
-                        nextTileMap?.getLayerById(action.layerId)?.let { updatedLayer ->
+                        nextTileMap.getLayerById(action.layerId)?.let { updatedLayer ->
                             if (nextEditorSelection is LayerSelected && nextEditorSelection.layer.layerId == action.layerId) {
                                 nextEditorSelection = LayerSelected(
                                     LayerProperties(updatedLayer.name, updatedLayer.isVisible, updatedLayer.id)
@@ -496,18 +467,15 @@ class TileMapEditorViewModel : PlatformViewModel() {
                         }
                     }
                 }
-                // --- MODIFICATION START ---
                 is PropertyUpdateAction.UpdateDefaultNewTileSetDimensions -> {
                     if (action.newDefaultWidth > 0 && action.newDefaultHeight > 0) {
                         nextNewTileSetAssumedWidth = action.newDefaultWidth
                         nextNewTileSetAssumedHeight = action.newDefaultHeight
-                        nextPaletteError = null // Clear any previous error if dimensions are valid
+                        nextPaletteError = null
                     } else {
                         nextPaletteError = "Default tile dimensions must be positive."
                     }
-                    // This action does not directly change the map, selection, or current tileset
                 }
-                // --- MODIFICATION END ---
             }
 
             currentState.copy(
@@ -517,10 +485,8 @@ class TileMapEditorViewModel : PlatformViewModel() {
                 paletteError = nextPaletteError,
                 isRequestingNewTileSetLoad = nextIsRequestingNewTileSetLoad,
                 currentBrushId = nextCurrentBrushId,
-                // --- MODIFICATION START ---
                 newTileSetAssumedWidth = nextNewTileSetAssumedWidth,
                 newTileSetAssumedHeight = nextNewTileSetAssumedHeight
-                // --- MODIFICATION END ---
             )
         }
     }
@@ -531,13 +497,13 @@ class TileMapEditorViewModel : PlatformViewModel() {
             val assumedWidth = currentState.newTileSetAssumedWidth
             val assumedHeight = currentState.newTileSetAssumedHeight
 
-            var newPaletteError: String? = null
+            var newPaletteError: String?
             var newSuccessMessage: String? = null
             var newCurrentTileSetInState: TileSet? = null
             var newBrushTgId: Int = currentState.currentBrushId
             var updatedMapInstance = currentMap
             var newEditorSelection: EditorSelection? = currentState.currentEditorSelection
-            var newIsRequestingLoad = false
+            var newIsRequestingLoad: Boolean
 
             try {
                 if (assumedWidth <= 0 || assumedHeight <= 0) {
@@ -572,11 +538,11 @@ class TileMapEditorViewModel : PlatformViewModel() {
                     }
 
                     val baseMap = updatedMapInstance ?: TileMap.createEmpty(
-                        canvasPixelWidth = currentState.editorCanvasActualSize.width.coerceAtLeast(INITIAL_CANVAS_WIDTH_PX),
-                        canvasPixelHeight = currentState.editorCanvasActualSize.height.coerceAtLeast(INITIAL_CANVAS_HEIGHT_PX)
+                        initialDefaultNewLayerGridWidth = DEFAULT_LAYER_GRID_WIDTH,
+                        initialDefaultNewLayerGridHeight = DEFAULT_LAYER_GRID_HEIGHT
                     )
                     updatedMapInstance = baseMap.withTileSet(newTileSet)
-                    newEditorSelection = EditorSelection.TileSetSelected(newTileSet)
+                    newEditorSelection = TileSetSelected(newTileSet)
 
                 } else {
                     newPaletteError = "Image (${imageBitmap.width}x${imageBitmap.height}) not perfectly divisible by assumed tile size (${assumedWidth}x${assumedHeight})."
@@ -654,23 +620,16 @@ class TileMapEditorViewModel : PlatformViewModel() {
                 ?: DEFAULT_TILE_PIXEL_WIDTH
             val defaultTilePixelHeight = currentMap.layers.firstOrNull()?.tilePixelHeight
                 ?: DEFAULT_TILE_PIXEL_HEIGHT
-            // val defaultTileShape = currentMap.layers.firstOrNull()?.tileShape // This was in your snippet, but not used in the next lines.
-            //    ?: TileShape.SQUARE
-
-            val layerGridWidth = currentMap.baseGridLogicalWidth
-                ?: (currentMap.canvasPixelWidth / defaultTilePixelWidth).coerceAtLeast(1) // Added coerceAtLeast(1)
-            val layerGridHeight = currentMap.baseGridLogicalHeight
-                ?: (currentMap.canvasPixelHeight / defaultTilePixelHeight).coerceAtLeast(1) // Added coerceAtLeast(1)
+            // layerGridWidth and layerGridHeight are no longer calculated here
 
             val updatedMap = currentMap.withNewLayer(
                 name = newLayerName,
-                layerGridWidth = layerGridWidth,
-                layerGridHeight = layerGridHeight,
-                tilePixelWidth = defaultTilePixelWidth, // Assuming new layers should also get these
-                tilePixelHeight = defaultTilePixelHeight // Assuming new layers should also get these
+                // layerGridWidth and layerGridHeight are no longer passed here
+                tilePixelWidth = defaultTilePixelWidth,
+                tilePixelHeight = defaultTilePixelHeight
             )
 
-            val newLayer = updatedMap.getLayerById(newLayerTentativeId) // Get the newly created layer
+            val newLayer = updatedMap.getLayerById(newLayerTentativeId)
             val newSelection = if (newLayer != null) {
                 LayerSelected(LayerProperties(newLayer.name, newLayer.isVisible, newLayer.id))
             } else {
@@ -699,7 +658,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
 
             currentState.copy(
                 tileMap = mapToUpdate,
-                currentEditorSelection = EditorSelection.LayerSelected(
+                currentEditorSelection = LayerSelected(
                     LayerProperties(
                         layerId = targetLayer.id,
                         name = targetLayer.name,
@@ -720,15 +679,15 @@ class TileMapEditorViewModel : PlatformViewModel() {
                 return@update currentState.copy(paletteError = "Cannot remove the last layer.")
             }
 
-            val updatedMap = currentMap.withoutLayer(layerId) // TileMap.withoutLayer handles active layer change
+            val updatedMap = currentMap.withoutLayer(layerId)
             val newSelection = if (updatedMap.activeLayerId != null) {
                 updatedMap.getActiveLayer()?.let { activeLayer ->
-                    EditorSelection.LayerSelected(
+                    LayerSelected(
                         LayerProperties(activeLayer.name, activeLayer.isVisible, activeLayer.id)
                     )
-                } ?: EditorSelection.MapSelected(updatedMap) // Should find active layer
+                } ?: MapSelected(updatedMap)
             } else {
-                EditorSelection.MapSelected(updatedMap) // No layers left or activeLayerId became null
+                MapSelected(updatedMap)
             }
 
             currentState.copy(
@@ -738,5 +697,4 @@ class TileMapEditorViewModel : PlatformViewModel() {
             )
         }
     }
-
 }

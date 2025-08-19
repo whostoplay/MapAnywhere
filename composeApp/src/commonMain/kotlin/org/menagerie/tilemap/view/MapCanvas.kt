@@ -31,13 +31,13 @@ import androidx.compose.ui.unit.IntSize
 import org.menagerie.tilemap.model.MapLayer
 import org.menagerie.tilemap.model.TileMap
 import org.menagerie.tilemap.model.TileSet
+import org.menagerie.tilemap.model.canvasPixelHeight
+import org.menagerie.tilemap.model.canvasPixelWidth
 import org.menagerie.tilemap.model.extractLocalTileId
 import org.menagerie.tilemap.model.extractTileSetId
 import org.menagerie.tilemap.util.mapGestureHandler // Assuming this is your multiplatform gesture handler
 
 import kotlin.math.absoluteValue
-import kotlin.math.max
-import kotlin.math.min
 
 // Helper for Rect overlap, useful for culling
 private fun Rect.overlaps(other: Rect): Boolean {
@@ -355,7 +355,7 @@ fun MapCanvas(
                                 cachedBitmapHolder = Pair(activeBitmap, currentParamsKey)
                             }
                         } else {
-                            activeBitmap = bitmap!!
+                            activeBitmap = bitmap
                         }
 
                         if (activeBitmap.width > 0 && activeBitmap.height > 0) {

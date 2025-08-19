@@ -1,3 +1,4 @@
+// In /home/azea/Documents/Projects/Map Anywhere/composeApp/src/commonMain/kotlin/org/menagerie/tilemap/model/TileMap.kt
 package org.menagerie.tilemap.model
 
 import androidx.compose.ui.graphics.ImageBitmap
@@ -12,6 +13,9 @@ const val LOCAL_TILE_ID_MASK = (1 shl LOCAL_TILE_ID_BITS) - 1
 // --- Default values ---
 const val DEFAULT_TILE_PIXEL_WIDTH = 32
 const val DEFAULT_TILE_PIXEL_HEIGHT = 32
+const val DEFAULT_LAYER_GRID_WIDTH = 64 // Default new layer width in tiles
+const val DEFAULT_LAYER_GRID_HEIGHT = 64 // Default new layer height in tiles
+
 
 // --- Helper functions for Global Tile IDs (TGIDs) ---
 fun composeGlobalTileId(tileSetID: Int, localTileID: Int): Int {
@@ -165,6 +169,10 @@ data class MapLayer(
         }
     }
 
+    // Calculated property for total pixel dimensions of this layer
+    val layerPixelWidth: Int get() = layerGridWidth * tilePixelWidth
+    val layerPixelHeight: Int get() = layerGridHeight * tilePixelHeight
+
     private fun getTileIndex(x: Int, y: Int): Int = y * layerGridWidth + x
 
     /** Returns the Global Tile ID (TGID) at the given (x,y) coordinates within this layer's grid.
@@ -286,14 +294,11 @@ data class MapLayer(
 
 /**
  * Represents the entire tile map, acting as a container for layers and globally available TileSets.
- * The map defines a primary canvas/viewport size, but layers can extend beyond these bounds.
+ * The map's canvas size is derived from its layers.
  *
  * @property mapName The descriptive name of the map (e.g., "Level 1", "World Map").
- * @property canvasPixelWidth The intended primary width of the map's viewport or canvas, in pixels.
- * @property canvasPixelHeight The intended primary height of the map's viewport or canvas, in pixels.
- * @property baseGridLogicalWidth (Optional) A reference logical grid width for the map, e.g.,
- *                                 for default sizing of new layers or for map-wide grid tools.
- * @property baseGridLogicalHeight (Optional) A reference logical grid height for the map.
+ * @property defaultNewLayerGridWidth The default width (in tiles) for newly created layers.
+ * @property defaultNewLayerGridHeight The default height (in tiles) for newly created layers.
  * @property layers List of `MapLayer` objects that constitute this map, rendered in order.
  * @property tileSets A map of TileSet IDs (TSIDs) to `TileSet` objects, globally available.
  * @property properties Custom key-value data for the entire map (e.g., "backgroundColor": "#FF000000").
@@ -303,10 +308,9 @@ data class MapLayer(
  */
 data class TileMap(
     val mapName: String = "Untitled Map",
-    val canvasPixelWidth: Int,
-    val canvasPixelHeight: Int,
-    val baseGridLogicalWidth: Int? = null, // Optional: for reference or default sizing
-    val baseGridLogicalHeight: Int? = null, // Optional: for reference or default sizing
+    // canvasPixelWidth and canvasPixelHeight are now derived, see extension properties below
+    val defaultNewLayerGridWidth: Int = DEFAULT_LAYER_GRID_WIDTH,
+    val defaultNewLayerGridHeight: Int = DEFAULT_LAYER_GRID_HEIGHT,
     val layers: List<MapLayer> = emptyList(),
     val tileSets: Map<Int, TileSet> = emptyMap(),
     val properties: Map<String, Any> = emptyMap(),
@@ -315,11 +319,9 @@ data class TileMap(
     val activeLayerId: Int? = null
 ) {
     init {
-        require(canvasPixelWidth > 0 && canvasPixelHeight > 0) {
-            "Map canvas dimensions must be positive. Got width: $canvasPixelWidth, height: $canvasPixelHeight for map '$mapName'"
-        }
-        baseGridLogicalWidth?.let { require(it > 0) { "Base grid logical width must be positive if set." } }
-        baseGridLogicalHeight?.let { require(it > 0) { "Base grid logical height must be positive if set." } }
+        // Validation for canvasPixelWidth/Height removed as they are derived
+        require(defaultNewLayerGridWidth > 0) { "Default new layer grid width must be positive." }
+        require(defaultNewLayerGridHeight > 0) { "Default new layer grid height must be positive." }
     }
 
     companion object {
@@ -327,24 +329,27 @@ data class TileMap(
 
         fun createEmpty(
             mapName: String = "New Map",
-            canvasPixelWidth: Int,
-            canvasPixelHeight: Int,
-            baseGridLogicalWidth: Int? = canvasPixelWidth / DEFAULT_TILE_PIXEL_WIDTH, // Sensible default
-            baseGridLogicalHeight: Int? = canvasPixelHeight / DEFAULT_TILE_PIXEL_HEIGHT, // Sensible default
+            initialDefaultNewLayerGridWidth: Int = DEFAULT_LAYER_GRID_WIDTH,
+            initialDefaultNewLayerGridHeight: Int = DEFAULT_LAYER_GRID_HEIGHT,
         ): TileMap {
-            val initialLayerId = 0
-            // Initial layer's grid can use the base logical grid, or fit the canvas if base grid is null.
+            // --- MODIFICATION START ---
+            // val initialLayerId = 0 // Removed
+            // val initialLayer = MapLayer.createEmpty( // Removed
+            //     id = initialLayerId,
+            //     name = "Layer 0",
+            //     layerGridWidth = initialDefaultNewLayerGridWidth,
+            //     layerGridHeight = initialDefaultNewLayerGridHeight,
+            // )
 
             return TileMap(
                 mapName = mapName,
-                canvasPixelWidth = canvasPixelWidth.coerceAtLeast(1),
-                canvasPixelHeight = canvasPixelHeight.coerceAtLeast(1),
-                baseGridLogicalWidth = baseGridLogicalWidth?.coerceAtLeast(1),
-                baseGridLogicalHeight = baseGridLogicalHeight?.coerceAtLeast(1),
-                layers = emptyList(),
-                nextLayerIdCounter = 1, // Next available layer ID
-                activeLayerId = initialLayerId // Make the first layer active
+                defaultNewLayerGridWidth = initialDefaultNewLayerGridWidth.coerceAtLeast(1),
+                defaultNewLayerGridHeight = initialDefaultNewLayerGridHeight.coerceAtLeast(1),
+                layers = emptyList(), // Start with no layers
+                nextLayerIdCounter = 0, // Next available layer ID will be 0
+                activeLayerId = null    // No active layer initially
             )
+            // --- MODIFICATION END ---
         }
     }
 
@@ -375,24 +380,15 @@ data class TileMap(
         return if (layerId == null || layers.any { it.id == layerId }) {
             this.copy(activeLayerId = layerId)
         } else {
-            // Invalid layerId, keep current active layer or log error. For safety, keep current.
             this // Or: this.copy(activeLayerId = null) to explicitly deactivate
         }
     }
 
-    /** Updates the primary canvas/viewport dimensions of the map. */
-    fun withCanvasSize(newCanvasPixelWidth: Int, newCanvasPixelHeight: Int): TileMap {
+    /** Updates the map's default grid dimensions for new layers. */
+    fun withDefaultNewLayerGridDimensions(newGridWidth: Int, newGridHeight: Int): TileMap {
         return this.copy(
-            canvasPixelWidth = newCanvasPixelWidth.coerceAtLeast(1),
-            canvasPixelHeight = newCanvasPixelHeight.coerceAtLeast(1)
-        )
-    }
-
-    /** Updates the map's optional base logical grid dimensions. */
-    fun withBaseLogicalGrid(newLogicalWidth: Int?, newLogicalHeight: Int?): TileMap {
-        return this.copy(
-            baseGridLogicalWidth = newLogicalWidth?.coerceAtLeast(1),
-            baseGridLogicalHeight = newLogicalHeight?.coerceAtLeast(1)
+            defaultNewLayerGridWidth = newGridWidth.coerceAtLeast(1),
+            defaultNewLayerGridHeight = newGridHeight.coerceAtLeast(1)
         )
     }
 
@@ -419,11 +415,10 @@ data class TileMap(
         return this.copy(layers = newLayers.toList())
     }
 
-    /** Adds a new layer to the map. */
+    /** Adds a new layer to the map, using the map's defaultNewLayerGridWidth/Height. */
     fun withNewLayer(
         name: String,
-        layerGridWidth: Int,
-        layerGridHeight: Int,
+        // layerGridWidth and layerGridHeight are now taken from map defaults
         tilePixelWidth: Int = DEFAULT_TILE_PIXEL_WIDTH,
         tilePixelHeight: Int = DEFAULT_TILE_PIXEL_HEIGHT,
         tileShape: TileShape = TileShape.SQUARE,
@@ -435,7 +430,9 @@ data class TileMap(
     ): TileMap {
         val newLayerId = this.nextLayerIdCounter
         val newLayer = MapLayer.createEmpty(
-            id = newLayerId, name = name, layerGridWidth = layerGridWidth, layerGridHeight = layerGridHeight,
+            id = newLayerId, name = name,
+            layerGridWidth = this.defaultNewLayerGridWidth, // Use map default
+            layerGridHeight = this.defaultNewLayerGridHeight, // Use map default
             tilePixelWidth = tilePixelWidth, tilePixelHeight = tilePixelHeight, tileShape = tileShape,
             offsetX = offsetX, offsetY = offsetY, isVisible = isVisible, opacity = opacity
         )
@@ -532,10 +529,29 @@ data class TileMap(
     fun withReorderedLayers(layerOrder: List<Int>): TileMap {
         if (layerOrder.size != layers.size || layerOrder.toSet() != layers.map { it.id }.toSet()) {
             // Invalid order: either wrong number of layers or mismatched IDs.
-            // Consider logging an error. For now, return unchanged.
             return this
         }
         val reorderedLayers = layerOrder.mapNotNull { id -> layers.find { it.id == id } }
         return this.copy(layers = reorderedLayers)
     }
 }
+
+// --- Extension properties for calculated canvas size ---
+
+/**
+ * Calculated width of the map canvas in pixels.
+ * This is the maximum pixel width of any visible layer, including its X offset.
+ * Returns a minimum of 1 if there are no layers or no visible layers.
+ */
+val TileMap.canvasPixelWidth: Int
+    get() = layers.filter { it.isVisible }
+        .maxOfOrNull { it.layerPixelWidth + it.offsetX }?.coerceAtLeast(1) ?: 1
+
+/**
+ * Calculated height of the map canvas in pixels.
+ * This is the maximum pixel height of any visible layer, including its Y offset.
+ * Returns a minimum of 1 if there are no layers or no visible layers.
+ */
+val TileMap.canvasPixelHeight: Int
+    get() = layers.filter { it.isVisible }
+        .maxOfOrNull { it.layerPixelHeight + it.offsetY }?.coerceAtLeast(1) ?: 1

@@ -179,7 +179,11 @@ fun LayerPropertiesView(
             )
         }
 
-        Divider(modifier = Modifier.padding(vertical = 16.dp))
+        HorizontalDivider(
+            modifier = Modifier.padding(vertical = 16.dp),
+            thickness = DividerDefaults.Thickness,
+            color = DividerDefaults.color
+        )
 
         // --- Layer Grid Dimensions Section ---
         Text(
@@ -274,7 +278,11 @@ fun LayerPropertiesView(
             Text("Apply Grid Dimensions")
         }
 
-        Divider(modifier = Modifier.padding(vertical = 16.dp))
+        HorizontalDivider(
+            modifier = Modifier.padding(vertical = 16.dp),
+            thickness = DividerDefaults.Thickness,
+            color = DividerDefaults.color
+        )
         // --- End of Layer Grid Dimensions Section ---
 
         Text(

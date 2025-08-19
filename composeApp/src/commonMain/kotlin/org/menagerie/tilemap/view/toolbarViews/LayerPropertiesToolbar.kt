@@ -464,7 +464,11 @@ fun LayerPropertiesView(
             Text("Apply Tile Dimensions")
         }
 
-        Divider(modifier = Modifier.padding(vertical = 16.dp))
+        HorizontalDivider(
+            modifier = Modifier.padding(vertical = 16.dp),
+            thickness = DividerDefaults.Thickness,
+            color = DividerDefaults.color
+        )
         Text(
             "Layer ID: ${layer.id}",
             style = MaterialTheme.typography.bodySmall,

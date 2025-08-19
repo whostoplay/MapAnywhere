@@ -64,7 +64,6 @@ kotlin {
         jvmMain.dependencies {
             implementation(compose.desktop.currentOs)
             implementation(libs.kotlinx.coroutinesSwing)
-            implementation(libs.androidx.foundation.layout.desktop)
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2") // Or a known compatible version
         }
     }

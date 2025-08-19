@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Add // Already here, good
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -20,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import org.menagerie.tilemap.model.*
@@ -27,13 +29,6 @@ import org.menagerie.tilemap.util.ImageDropArea
 import org.menagerie.tilemap.view.toolbarViews.EditorTool
 import org.menagerie.tilemap.view.toolbarViews.PropertiesToolbar
 import org.menagerie.tilemap.view.toolbarViews.EditorActionToolbar
-
-// Constants (no changes here)
-const val DEFAULT_TILE_PIXEL_SIZE = 32
-const val DEFAULT_MAP_WIDTH_TILES = 20
-const val DEFAULT_MAP_HEIGHT_TILES = 15
-const val DEFAULT_NEW_TILESET_TILE_WIDTH = 16
-const val DEFAULT_NEW_TILESET_TILE_HEIGHT = 16
 
 private val ACTION_TOOLBAR_COLLAPSED_WIDTH = 56.dp
 private val PROPERTIES_TOOLBAR_COLLAPSED_WIDTH = 64.dp
@@ -56,10 +51,10 @@ fun TileMapEditorView(
     EditorScreenLayout(
         tileMap = uiState.tileMap,
         currentTool = uiState.currentTool,
-        currentBrushId = uiState.currentBrushId,
         paletteError = uiState.paletteError,
+        transientPaletteSuccessMessage = uiState.transientPaletteSuccessMessage,
         currentActiveTileSetForPalette = uiState.currentTileSet,
-        selectedTileIdInPalette = uiState.selectedTileIdInPalette,
+        currentBrushId = uiState.currentBrushId,
         currentEditorSelection = uiState.currentEditorSelection,
         newTileSetAssumedWidth = uiState.newTileSetAssumedWidth,
         newTileSetAssumedHeight = uiState.newTileSetAssumedHeight,
@@ -70,10 +65,10 @@ fun TileMapEditorView(
         onTogglePropertiesToolbar = { isPropertiesToolbarExpanded = !isPropertiesToolbarExpanded },
         onToolSelected = { viewModel.selectTool(it) },
         onTilePaint = { layerId, x, y, previousGid ->
-            viewModel.paintTile(x, y)
+            viewModel.paintTile(layerId, x, y)
         },
         onCanvasReadyInit = { canvasSize -> viewModel.onCanvasReady(canvasSize) },
-        onImageReceivedInDropArea = { imageBitmap, _, name ->
+        onImageReceivedInDropArea = { imageBitmap, name ->
             viewModel.loadImageForNewTileSet(imageBitmap, name)
         },
         onDropAreaError = { message ->
@@ -96,8 +91,8 @@ fun TileMapEditorView(
         },
         showImageDropAreaInPalette = showImageDropAreaInPalette,
         // Layer Management Callbacks
-        onAddNewLayer = { viewModel.addNewLayer() }, // Pass this down
-        onSelectLayer = { layerId -> viewModel.selectLayer(layerId) } // Pass this down
+        onAddNewLayer = { viewModel.addNewLayer() },
+        onSelectLayer = { layerId -> viewModel.selectLayer(layerId) }
     )
 }
 
@@ -105,10 +100,10 @@ fun TileMapEditorView(
 private fun EditorScreenLayout(
     tileMap: TileMap?,
     currentTool: EditorTool,
-    currentBrushId: Int,
     paletteError: String?,
+    transientPaletteSuccessMessage: String?,
     currentActiveTileSetForPalette: TileSet?,
-    selectedTileIdInPalette: Int?,
+    currentBrushId: Int?,
     currentEditorSelection: EditorSelection?,
     newTileSetAssumedWidth: Int,
     newTileSetAssumedHeight: Int,
@@ -120,7 +115,7 @@ private fun EditorScreenLayout(
     onToolSelected: (EditorTool) -> Unit,
     onTilePaint: (layerId: Int, x: Int, y: Int, previousGlobalTileId: Int) -> Unit,
     onCanvasReadyInit: (canvasSize: IntSize) -> Unit,
-    onImageReceivedInDropArea: (imageBitmap: ImageBitmap, byteArray: ByteArray, fileName: String) -> Unit,
+    onImageReceivedInDropArea: (imageBitmap: ImageBitmap, fileName: String) -> Unit,
     onDropAreaError: (message: String) -> Unit,
     onPaletteTileSelected: (globalTileId: Int) -> Unit,
     onSelectionChangeInToolbar: (EditorSelection) -> Unit,
@@ -133,33 +128,31 @@ private fun EditorScreenLayout(
     onSelectLayer: (layerId: Int) -> Unit // Receive the callback
 ) {
     Row(modifier = Modifier.fillMaxSize()) {
-        // 1. Editor Action Toolbar (Moved to the far left)
         EditorActionToolbar(
             currentTool = currentTool,
             onToolSelected = onToolSelected,
             isExpanded = isActionToolbarExpanded,
             onToggleExpanded = onToggleActionToolbar,
             modifier = (if (isActionToolbarExpanded) Modifier else Modifier.width(ACTION_TOOLBAR_COLLAPSED_WIDTH))
-                .padding(end = 4.dp) // Add some padding if next to another element
+                .padding(end = 4.dp)
         )
 
-        // 2. Layer Management View (Stays to the right of the action toolbar)
         LayerManagementView(
             modifier = Modifier
                 .fillMaxHeight()
                 .width(LAYER_MANAGEMENT_VIEW_WIDTH)
-                .padding(end = 4.dp), // Padding before the central area
+                .padding(end = 4.dp),
             layers = tileMap?.layers ?: emptyList(),
             activeLayerId = tileMap?.activeLayerId,
-            onAddNewLayer = onAddNewLayer, // Pass the callback here
+            onAddNewLayer = onAddNewLayer,
             onSelectLayer = onSelectLayer
         )
 
-        // 3. Central Area (Map Canvas and Palette)
+
         Column(
             Modifier
                 .fillMaxHeight()
-                .weight(1f) // Takes up remaining space
+                .weight(1f)
                 .padding(horizontal = 4.dp)
         ) {
             MapCanvas(
@@ -182,7 +175,7 @@ private fun EditorScreenLayout(
                     .fillMaxWidth(),
                 allTileSetsInMap = tileMap?.tileSets,
                 currentActiveTileSet = currentActiveTileSetForPalette,
-                selectedTileIdInPalette = selectedTileIdInPalette,
+                selectedTileIdInPalette = currentBrushId,
                 initialNewTileSetAssumedWidth = newTileSetAssumedWidth,
                 initialNewTileSetAssumedHeight = newTileSetAssumedHeight,
                 paletteError = paletteError,
@@ -191,7 +184,8 @@ private fun EditorScreenLayout(
                 onPaletteTileSelected = onPaletteTileSelected,
                 onPaletteTabSelected = onPaletteTabSelected,
                 onAddNewTileSetRequested = onAddNewTileSetRequested,
-                showImageDropAreaAsContent = showImageDropAreaInPalette
+                showImageDropAreaAsContent = showImageDropAreaInPalette,
+                transientPaletteSuccessMessage = transientPaletteSuccessMessage,
             )
         }
 
@@ -287,20 +281,21 @@ private fun LayerItem( // No changes to LayerItem itself needed for the "+" butt
 
 
 @Composable
-private fun PaletteOrDropArea( /* ...No changes in this function's signature or body based on requests... */
-                               modifier: Modifier = Modifier,
-                               allTileSetsInMap: Map<Int, TileSet>?,
-                               currentActiveTileSet: TileSet?,
-                               selectedTileIdInPalette: Int?, // TGID
-                               initialNewTileSetAssumedWidth: Int,
-                               initialNewTileSetAssumedHeight: Int,
-                               paletteError: String?,
-                               onImageReceived: (imageBitmap: ImageBitmap, byteArray: ByteArray, fileName: String) -> Unit,
-                               onDropAreaError: (message: String) -> Unit,
-                               onPaletteTileSelected: (globalTileId: Int) -> Unit,
-                               onPaletteTabSelected: (tileSet: TileSet) -> Unit,
-                               onAddNewTileSetRequested: () -> Unit,
-                               showImageDropAreaAsContent: Boolean
+fun PaletteOrDropArea(
+    modifier: Modifier = Modifier,
+    allTileSetsInMap: Map<Int, TileSet>?,
+    currentActiveTileSet: TileSet?,
+    selectedTileIdInPalette: Int?, // TGID
+    initialNewTileSetAssumedWidth: Int,
+    initialNewTileSetAssumedHeight: Int,
+    paletteError: String?,
+    transientPaletteSuccessMessage: String?,
+    onImageReceived: (imageBitmap: ImageBitmap, fileName: String) -> Unit,
+    onDropAreaError: (message: String) -> Unit,
+    onPaletteTileSelected: (globalTileId: Int) -> Unit,
+    onPaletteTabSelected: (tileSet: TileSet) -> Unit,
+    onAddNewTileSetRequested: () -> Unit,
+    showImageDropAreaAsContent: Boolean
 ) {
     val displayAssumedWidth = initialNewTileSetAssumedWidth
     val displayAssumedHeight = initialNewTileSetAssumedHeight
@@ -310,106 +305,169 @@ private fun PaletteOrDropArea( /* ...No changes in this function's signature or 
     }
 
     val selectedPaletteTabIndex = remember(currentActiveTileSet, orderedTileSets, showImageDropAreaAsContent) {
-        if (showImageDropAreaAsContent && orderedTileSets.isNotEmpty()) {
-            orderedTileSets.size // The "Add New" tab
+        // If showImageDropAreaAsContent is true, and we intend to show the "+" tab,
+        // its index will be after all existing tileset tabs.
+        if (showImageDropAreaAsContent && orderedTileSets.isNotEmpty()) { // Condition for "+" tab being selected
+            orderedTileSets.size
         } else {
             currentActiveTileSet?.let { activeTs ->
                 orderedTileSets.indexOfFirst { it.id == activeTs.id }
-            } ?: -1 // No specific tileset tab selected
+            } ?: -1 // No specific tileset tab selected, or "+" tab not forced and no tilesets.
         }
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        val shouldShowTabRow = orderedTileSets.isNotEmpty() || showImageDropAreaAsContent
+        // Condition for showing the TabRow at all:
+        // Show if there are tilesets OR if the drop area is explicitly requested (which might imply the "+" tab).
+        // However, the "+" tab itself will now have its own condition.
+        val shouldShowAnyTabs = orderedTileSets.isNotEmpty()
 
-        if (shouldShowTabRow) {
+        if (shouldShowAnyTabs) { // Only show TabRow if there are tilesets to display or to add to
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .wrapContentHeight(),
                 contentAlignment = Alignment.TopStart
             ) {
-                Row(
-                    modifier = Modifier.wrapContentWidth(),
+                ScrollableTabRow(
+                    selectedTabIndex = selectedPaletteTabIndex.coerceIn(
+                        0,
+                        // The max index depends on whether the "+" tab is present
+                        if (orderedTileSets.isNotEmpty()) orderedTileSets.size else 0 // size for existing, size + 1 if "+" is shown
+                    ),
+                    edgePadding = 0.dp
                 ) {
-                    TabRow(
-                        selectedTabIndex = selectedPaletteTabIndex.coerceIn(0, orderedTileSets.size)
-                    ) {
-                        orderedTileSets.forEachIndexed { index, ts ->
-                            Tab(
-                                selected = index == selectedPaletteTabIndex && !showImageDropAreaAsContent,
-                                onClick = { onPaletteTabSelected(ts) },
-                                text = { Text(ts.name, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
-                            )
-                        }
+                    orderedTileSets.forEachIndexed { index, ts ->
                         Tab(
-                            selected = showImageDropAreaAsContent,
+                            selected = index == selectedPaletteTabIndex && !showImageDropAreaAsContent,
+                            onClick = { onPaletteTabSelected(ts) },
+                            text = { Text(ts.name, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                    // --- MODIFICATION START ---
+                    // Only show the "+" tab if there is at least one tileset already.
+                    if (orderedTileSets.isNotEmpty()) {
+                        Tab(
+                            selected = showImageDropAreaAsContent, // This tab is selected if we are in "add new" mode
                             onClick = { onAddNewTileSetRequested() },
                             modifier = Modifier.widthIn(min = 48.dp, max = 64.dp),
                             text = { Text("+", style = MaterialTheme.typography.labelMedium) }
                         )
                     }
+                    // --- MODIFICATION END ---
                 }
             }
         }
 
         Spacer(Modifier.height(4.dp))
 
+        // Logic for showing ImageDropArea or TilePalette
         if (showImageDropAreaAsContent || (orderedTileSets.isEmpty() && currentActiveTileSet == null) ) {
             ImageDropArea(
-                modifier = Modifier.weight(1f).background(Color.DarkGray).padding(8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(8.dp),
                 onImageReceived = onImageReceived,
-                onError = onDropAreaError
-            ) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        val textColor = if (paletteError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                        Text("Load New Tileset", color = textColor, style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            when (getCurrentPlatform()) {
-                                Platform.Desktop -> "Drop Image (PNG) or Click"
-                                Platform.Android -> "Tap to Select Image (PNG)"
-                                Platform.Web -> "Click to Select Image (PNG)"
-                                Platform.Unknown -> "Load Tileset (PNG)"
-                            },
-                            color = textColor
-                        )
-                        Text(
-                            "Assumed Tile Size: ${displayAssumedWidth}x${displayAssumedHeight}px",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                        paletteError?.let {
+                onError = onDropAreaError,
+                content = {
+                    Box(
+                        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(8.dp)
+                        ) {
+                            var messageDisplayed = false
+
+                            transientPaletteSuccessMessage?.let { successMsg ->
+                                Text(
+                                    text = successMsg,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.padding(bottom = 8.dp),
+                                    textAlign = TextAlign.Center
+                                )
+                                messageDisplayed = true
+                            }
+
+                            paletteError?.let { errorMsg ->
+                                Text(
+                                    text = errorMsg,
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.padding(bottom = 8.dp),
+                                    textAlign = TextAlign.Center
+                                )
+                                messageDisplayed = true
+                            }
+
+                            val instructionColor = if (paletteError != null) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+
+                            if (!messageDisplayed) {
+                                Text(
+                                    "Load New Tileset",
+                                    color = instructionColor,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.padding(bottom = 4.dp)
+                                )
+                            }
+
                             Text(
-                                it,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(top = 8.dp),
-                                style = MaterialTheme.typography.bodySmall
+                                when (getCurrentPlatform()) {
+                                    Platform.Desktop -> if (!messageDisplayed) "Drop PNG file or Click" else "Using assumed size below:"
+                                    Platform.Android -> if (!messageDisplayed) "Tap to Select PNG Image" else "Using assumed size below:"
+                                    Platform.Web -> if (!messageDisplayed) "Click to Select PNG Image" else "Using assumed size below:"
+                                    Platform.Unknown -> if (!messageDisplayed) "Load Tileset (PNG)" else "Using assumed size below:"
+                                },
+                                color = instructionColor,
+                                style = if (!messageDisplayed) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(bottom = 4.dp)
+                            )
+                            Text(
+                                "Assumed Tile Size: ${displayAssumedWidth}x${displayAssumedHeight}px",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = instructionColor,
+                                modifier = Modifier.padding(top = 4.dp),
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
                 }
-            }
+            )
         } else if (currentActiveTileSet != null) {
             TilePalette(
                 currentTileSet = currentActiveTileSet,
-                selectedTileId = selectedTileIdInPalette,
+                currentBrushId = selectedTileIdInPalette, // Changed from currentBrushId
                 onTileSelected = onPaletteTileSelected,
                 modifier = Modifier.weight(1f).padding(8.dp)
             )
-        } else {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                if (orderedTileSets.isNotEmpty()) {
-                    Text("Select a tileset tab or '+' to load.", style = MaterialTheme.typography.bodyMedium)
-                } else {
-                    Text("No tilesets loaded. Click '+' to add one.", style = MaterialTheme.typography.bodyMedium)
-                }
+        } else { // This case implies orderedTileSets is not empty, but no specific tileset is active, and not showing drop area
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                // Message when tilesets exist but none are selected and drop area isn't forced.
+                Text(
+                    "Select a tileset tab to view its tiles.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }
 }
+
 
 
 enum class InputMode { Mouse, Touch }

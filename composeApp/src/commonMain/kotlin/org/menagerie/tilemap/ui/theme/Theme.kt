@@ -81,7 +81,6 @@ fun MainTheme(
         useDarkTheme -> DarkColorScheme
         else -> LightColorScheme
     }
-
     MaterialTheme(
         colorScheme = colors,
         typography = getTypography(FontFamily.Serif),

@@ -5,8 +5,6 @@ data class LayerProperties(val name: String, val isVisible: Boolean, val layerId
 
 data class TilesetProperties(
     val name: String,
-    // Consider adding id here if the property panel needs to reference it for actions
-    // val id: Int,
     val sourceImageName: String, // May need to derive this or store it if TileSet itself doesn't have it directly accessible in a user-friendly way
     val tileCount: Int,
     val tileWidth: Int,
@@ -15,8 +13,6 @@ data class TilesetProperties(
 
 data class TileInstanceProperties(
     val globalTileID: Int, // It might be more useful to have the TGID
-    // val localTileIDInTileset: Int, // Derived from globalTileID
-    // val tileSetId: Int, // Derived from globalTileID
     val x: Int, // x-coordinate in its layer
     val y: Int, // y-coordinate in its layer
     val layerId: Int
@@ -33,7 +29,6 @@ sealed interface EditorSelection {
 sealed interface PropertyUpdateAction {
     // --- Map Actions ---
     data class UpdateMapSize(val newWidth: Int, val newHeight: Int) : PropertyUpdateAction
-    // Add other map-specific property actions here if needed (e.g., changing base grid)
 
     // --- Layer Actions ---
     data class UpdateLayerName(
@@ -54,9 +49,13 @@ sealed interface PropertyUpdateAction {
     ) : PropertyUpdateAction
 
     // Future layer actions:
-    // data class UpdateLayerGridSize(val layerId: Int, val newGridWidth: Int, val newGridHeight: Int) : PropertyUpdateAction
     // data class UpdateLayerOffsets(val layerId: Int, val newOffsetX: Int, val newOffsetY: Int) : PropertyUpdateAction
-    // data class UpdateLayerOpacity(val layerId: Int, val newOpacity: Float) : PropertyUpdateAction
+
+    data class UpdateLayerGridSize(
+        val layerId: Int,
+        val newGridWidth: Int,
+        val newGridHeight: Int,
+    ) : PropertyUpdateAction
 
     // --- TileSet Actions ---
     data class UpdateTileSetDimensions(

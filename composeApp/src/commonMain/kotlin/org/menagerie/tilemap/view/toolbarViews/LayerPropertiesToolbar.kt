@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Done
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.getValue
@@ -24,10 +26,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.menagerie.tilemap.model.MapLayer
-import org.menagerie.tilemap.model.PropertyUpdateAction // Ensure this is imported
+import org.menagerie.tilemap.model.PropertyUpdateAction
 import org.menagerie.tilemap.model.TileShape
-// import org.menagerie.tilemap.model.DEFAULT_TILE_PIXEL_WIDTH // Not used
-// import org.menagerie.tilemap.model.DEFAULT_TILE_PIXEL_HEIGHT // Not used
+
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -36,8 +37,6 @@ fun LayerPropertiesView(
     onPropertyChanged: (action: PropertyUpdateAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Local states for UI elements, initialized from the layer prop
-    // These allow immediate UI feedback and debounce/onLostFocus updates if needed.
     var layerNameInput by remember(layer.id, layer.name) { mutableStateOf(layer.name) }
     var layerIsVisibleSwitch by remember(layer.id, layer.isVisible) { mutableStateOf(layer.isVisible) }
 
@@ -61,12 +60,23 @@ fun LayerPropertiesView(
     var tilePixelSizeValidationError by remember { mutableStateOf<String?>(null) }
     var tileShapeDropdownExpanded by remember { mutableStateOf(false) }
 
+    // --- Layer Grid Dimension States ---
+    val currentGridWidth = layer.layerGridWidth
+    val currentGridHeight = layer.layerGridHeight
+    var gridWidthInput by remember(layer.id, currentGridWidth) { mutableStateOf(currentGridWidth.toString()) }
+    var gridHeightInput by remember(layer.id, currentGridHeight) { mutableStateOf(currentGridHeight.toString()) }
+    var gridDimensionsValidationError by remember { mutableStateOf<String?>(null) }
+
+
     // --- Focus Requesters ---
     val layerNameFR = remember { FocusRequester() }
     val visibilitySwitchFR = remember { FocusRequester() }
+    val gridWidthFR = remember { FocusRequester() }
+    val gridHeightFR = remember { FocusRequester() }
+    val applyGridSizeFR = remember { FocusRequester() }
     val tileShapeDropdownFR = remember { FocusRequester() }
-    val tilePixelSizeOrWidthFR = remember { FocusRequester() }
-    val tilePixelHeightFR = remember { FocusRequester() }
+    val tilePixelSizeOrWidthFR = remember { FocusRequester() } // For square size OR rectangle width
+    val tilePixelHeightFR = remember { FocusRequester() }      // For rectangle height
     val applyTilePixelSizeFR = remember { FocusRequester() }
     val firstFocusTarget = layerNameFR
 
@@ -77,7 +87,9 @@ fun LayerPropertiesView(
         layer.isVisible,
         currentTilePixelWidth,
         currentTilePixelHeight,
-        currentTileShape
+        currentTileShape,
+        currentGridWidth,
+        currentGridHeight
     ) {
         layerNameInput = layer.name
         layerIsVisibleSwitch = layer.isVisible
@@ -88,14 +100,17 @@ fun LayerPropertiesView(
         if (currentTileShape == TileShape.SQUARE) {
             tilePixelSquareSizeInput = currentTilePixelWidth.toString()
         }
-        tilePixelSizeValidationError = null // Reset validation error on layer change
+        tilePixelSizeValidationError = null
+
+        gridWidthInput = currentGridWidth.toString()
+        gridHeightInput = currentGridHeight.toString()
+        gridDimensionsValidationError = null
     }
 
     LaunchedEffect(Unit) { // Request initial focus
         try {
             firstFocusTarget.requestFocus()
         } catch (e: Exception) {
-            // Handle or log focus request error if necessary
             println("LayerPropertiesView: Error during initial requestFocus: ${e.message}")
         }
     }
@@ -108,18 +123,18 @@ fun LayerPropertiesView(
         horizontalAlignment = Alignment.Start
     ) {
         Text(
-            text = "Layer: ${layer.name}", // Display current name from layer prop
+            text = "Layer: ${layer.name}",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 16.dp).align(Alignment.CenterHorizontally)
         )
 
         OutlinedTextField(
-            value = layerNameInput, // Bind to local state
+            value = layerNameInput,
             onValueChange = {
-                layerNameInput = it // Update local state for immediate UI feedback
+                layerNameInput = it
                 onPropertyChanged(
-                    PropertyUpdateAction.UpdateLayerName( // USE SPECIFIC ACTION
+                    PropertyUpdateAction.UpdateLayerName(
                         layerId = layer.id,
                         newName = it
                     )
@@ -131,8 +146,9 @@ fun LayerPropertiesView(
                 .focusRequester(layerNameFR)
                 .focusProperties {
                     next = visibilitySwitchFR
+                    // previous will be handled by applyTilePixelSizeFR's next property
                 }
-                .onPreviewKeyEvent { handleTabNavigation(it, applyTilePixelSizeFR, visibilitySwitchFR) },
+                .onPreviewKeyEvent { handleTabNavigation(it, applyTilePixelSizeFR, visibilitySwitchFR) }, // Loop from last field
             singleLine = true
         )
         Spacer(Modifier.height(8.dp))
@@ -140,32 +156,126 @@ fun LayerPropertiesView(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
-            // The Row itself doesn't need to be focusable if the Switch is the primary target.
-            // If the Row were focusable, its onPreviewKeyEvent would also need careful handling.
         ) {
             Text("Visible", modifier = Modifier.weight(1f))
             Switch(
-                checked = layerIsVisibleSwitch, // Bind to local state
+                checked = layerIsVisibleSwitch,
                 onCheckedChange = {
-                    layerIsVisibleSwitch = it // Update local state for immediate UI feedback
+                    layerIsVisibleSwitch = it
                     onPropertyChanged(
-                        PropertyUpdateAction.UpdateLayerVisibility( // USE SPECIFIC ACTION
+                        PropertyUpdateAction.UpdateLayerVisibility(
                             layerId = layer.id,
                             isVisible = it
                         )
                     )
                 },
                 modifier = Modifier
-                    .focusRequester(visibilitySwitchFR) // Switch is the focus target
+                    .focusRequester(visibilitySwitchFR)
                     .focusProperties {
                         previous = layerNameFR
-                        next = tileShapeDropdownFR
+                        next = gridWidthFR // Next is the new Grid Width field
                     }
-                    .onPreviewKeyEvent { handleTabNavigation(it, layerNameFR, tileShapeDropdownFR) }
+                    .onPreviewKeyEvent { handleTabNavigation(it, layerNameFR, gridWidthFR) }
             )
         }
 
         Divider(modifier = Modifier.padding(vertical = 16.dp))
+
+        // --- Layer Grid Dimensions Section ---
+        Text(
+            "Layer Grid Dimensions (tiles):",
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+        ) {
+            OutlinedTextField(
+                value = gridWidthInput,
+                onValueChange = {
+                    gridWidthInput = it.filter { char -> char.isDigit() }
+                    gridDimensionsValidationError = null
+                },
+                label = { Text("Grid Width") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                isError = gridDimensionsValidationError != null,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 4.dp)
+                    .focusRequester(gridWidthFR)
+                    .focusProperties {
+                        previous = visibilitySwitchFR
+                        next = gridHeightFR
+                    }
+                    .onPreviewKeyEvent { handleTabNavigation(it, visibilitySwitchFR, gridHeightFR) }
+            )
+            Text("x", modifier = Modifier.padding(horizontal = 4.dp))
+            OutlinedTextField(
+                value = gridHeightInput,
+                onValueChange = {
+                    gridHeightInput = it.filter { char -> char.isDigit() }
+                    gridDimensionsValidationError = null
+                },
+                label = { Text("Grid Height") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                isError = gridDimensionsValidationError != null,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 4.dp)
+                    .focusRequester(gridHeightFR)
+                    .focusProperties {
+                        previous = gridWidthFR
+                        next = applyGridSizeFR
+                    }
+                    .onPreviewKeyEvent { handleTabNavigation(it, gridWidthFR, applyGridSizeFR) }
+            )
+        }
+        gridDimensionsValidationError?.let {
+            Text(
+                text = it,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 4.dp, bottom = 4.dp).fillMaxWidth()
+            )
+        }
+        Button(
+            onClick = {
+                val newGridWidth = gridWidthInput.toIntOrNull()
+                val newGridHeight = gridHeightInput.toIntOrNull()
+
+                if (newGridWidth != null && newGridWidth > 0 && newGridHeight != null && newGridHeight > 0) {
+                    gridDimensionsValidationError = null
+                    onPropertyChanged(
+                        PropertyUpdateAction.UpdateLayerGridSize(
+                            layerId = layer.id,
+                            newGridWidth = newGridWidth,
+                            newGridHeight = newGridHeight
+                        )
+                    )
+                } else {
+                    gridDimensionsValidationError = "Grid dimensions must be positive numbers."
+                }
+            },
+            modifier = Modifier
+                .padding(top = 8.dp, bottom = 8.dp)
+                .fillMaxWidth()
+                .focusRequester(applyGridSizeFR)
+                .focusProperties {
+                    previous = gridHeightFR
+                    next = tileShapeDropdownFR // Next is the Tile Shape dropdown
+                }
+                .onPreviewKeyEvent { handleTabNavigation(it, gridHeightFR, tileShapeDropdownFR) }
+        ) {
+            Icon(Icons.Filled.Done, contentDescription = "Apply Grid Dimensions")
+            Spacer(Modifier.width(8.dp))
+            Text("Apply Grid Dimensions")
+        }
+
+        Divider(modifier = Modifier.padding(vertical = 16.dp))
+        // --- End of Layer Grid Dimensions Section ---
 
         Text(
             "Tile Pixel Dimensions:",
@@ -188,11 +298,11 @@ fun LayerPropertiesView(
                     .fillMaxWidth()
                     .focusRequester(tileShapeDropdownFR)
                     .focusProperties {
+                        previous = applyGridSizeFR // Previous is Apply Grid Size button
                         next = tilePixelSizeOrWidthFR
-                        previous = visibilitySwitchFR
                     }
                     .onPreviewKeyEvent { keyEvent ->
-                        handleTabNavigation(keyEvent, visibilitySwitchFR, tilePixelSizeOrWidthFR)
+                        handleTabNavigation(keyEvent, applyGridSizeFR, tilePixelSizeOrWidthFR)
                     }
             )
             ExposedDropdownMenu(
@@ -206,11 +316,9 @@ fun LayerPropertiesView(
                             selectedTileShape = shape
                             tileShapeDropdownExpanded = false
                             tilePixelSizeValidationError = null
-                            // If shape changes to SQUARE, and width was set, sync square size input
                             if (shape == TileShape.SQUARE && tilePixelWidthInput.isNotBlank()) {
                                 tilePixelSquareSizeInput = tilePixelWidthInput
                             }
-                            // Attempt to focus the next relevant field
                             tilePixelSizeOrWidthFR.requestFocus()
                         }
                     )
@@ -224,7 +332,6 @@ fun LayerPropertiesView(
                 onValueChange = {
                     val filteredInput = it.filter { char -> char.isDigit() }
                     tilePixelSquareSizeInput = filteredInput
-                    // When square size changes, both width and height inputs (though hidden) are conceptually the same
                     tilePixelWidthInput = filteredInput
                     tilePixelHeightInput = filteredInput
                     tilePixelSizeValidationError = null
@@ -236,10 +343,10 @@ fun LayerPropertiesView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 4.dp)
-                    .focusRequester(tilePixelSizeOrWidthFR) // This field is for square size or width
+                    .focusRequester(tilePixelSizeOrWidthFR)
                     .focusProperties {
-                        next = applyTilePixelSizeFR
                         previous = tileShapeDropdownFR
+                        next = applyTilePixelSizeFR
                     }
                     .onPreviewKeyEvent { keyEvent ->
                         handleTabNavigation(keyEvent, tileShapeDropdownFR, applyTilePixelSizeFR)
@@ -263,10 +370,10 @@ fun LayerPropertiesView(
                     modifier = Modifier
                         .weight(1f)
                         .padding(end = 4.dp)
-                        .focusRequester(tilePixelSizeOrWidthFR) // This field is for width
+                        .focusRequester(tilePixelSizeOrWidthFR)
                         .focusProperties {
-                            next = tilePixelHeightFR
                             previous = tileShapeDropdownFR
+                            next = tilePixelHeightFR
                         }
                         .onPreviewKeyEvent { keyEvent ->
                             handleTabNavigation(keyEvent, tileShapeDropdownFR, tilePixelHeightFR)
@@ -288,8 +395,8 @@ fun LayerPropertiesView(
                         .padding(start = 4.dp)
                         .focusRequester(tilePixelHeightFR)
                         .focusProperties {
-                            next = applyTilePixelSizeFR
                             previous = tilePixelSizeOrWidthFR
+                            next = applyTilePixelSizeFR
                         }
                         .onPreviewKeyEvent { keyEvent ->
                             handleTabNavigation(keyEvent, tilePixelSizeOrWidthFR, applyTilePixelSizeFR)
@@ -309,7 +416,6 @@ fun LayerPropertiesView(
 
         Button(
             onClick = {
-                // Determine which input fields to use based on the selected shape
                 val finalWidthInput = if (selectedTileShape == TileShape.SQUARE) tilePixelSquareSizeInput else tilePixelWidthInput
                 val finalHeightInput = if (selectedTileShape == TileShape.SQUARE) tilePixelSquareSizeInput else tilePixelHeightInput
 
@@ -319,11 +425,11 @@ fun LayerPropertiesView(
                 if (newPixelWidth != null && newPixelWidth > 0 && newPixelHeight != null && newPixelHeight > 0) {
                     tilePixelSizeValidationError = null
                     onPropertyChanged(
-                        PropertyUpdateAction.UpdateLayerTilePixelSize( // Use the specific action
+                        PropertyUpdateAction.UpdateLayerTilePixelSize(
                             layerId = layer.id,
                             newTileWidthPx = newPixelWidth,
                             newTileHeightPx = newPixelHeight,
-                            intendedShape = selectedTileShape // Pass the currently selected shape in the UI
+                            intendedShape = selectedTileShape
                         )
                     )
                 } else {

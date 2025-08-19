@@ -6,9 +6,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 
 @Composable
-expect fun ImageDropArea(
-    modifier: Modifier = Modifier,
-    onImageReceived: (imageBitmap: ImageBitmap, imageData: ByteArray, fileName: String) -> Unit,
-    onError:(message:String) -> Unit,
+internal expect fun ImageDropArea(
+    modifier: Modifier,
+    onImageReceived: (imageBitmap: ImageBitmap, name: String) -> Unit,
+    onError: (message: String) -> Unit, // For errors within ImageDropArea itself
     content: @Composable BoxScope.() -> Unit
 )

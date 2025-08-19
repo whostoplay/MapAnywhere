@@ -23,7 +23,7 @@ import java.io.ByteArrayOutputStream
 @Composable
 actual fun ImageDropArea(
     modifier: Modifier,
-    onImageReceived: (ImageBitmap, ByteArray, String) -> Unit,
+    onImageReceived: (ImageBitmap, String) -> Unit,
     onError: (String) -> Unit,
     content: @Composable (BoxScope.() -> Unit)
 ) {
@@ -85,7 +85,7 @@ actual fun ImageDropArea(
                 if (androidBitmap != null) {
                     val imageBitmap = androidBitmap.asImageBitmap()
                     withContext(Dispatchers.Main) {
-                        onImageReceived(imageBitmap, imageData, fileNameWithoutExtension)
+                        onImageReceived(imageBitmap, fileNameWithoutExtension)
                     }
                 } else {
                     withContext(Dispatchers.Main) {

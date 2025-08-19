@@ -13,7 +13,6 @@ import org.menagerie.tilemap.ui.theme.MainTheme
 import org.menagerie.tilemap.view.TileMapEditorView
 
 @Composable
-@Preview
 fun App() {
     MainTheme(useDarkTheme = true)  {
         Column(

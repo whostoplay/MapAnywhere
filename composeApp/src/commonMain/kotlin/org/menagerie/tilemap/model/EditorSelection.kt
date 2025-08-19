@@ -1,18 +1,17 @@
 package org.menagerie.tilemap.model
-// Assuming TileMap, TileSet, and TileShape are accessible from this package or via imports
 
 data class LayerProperties(val name: String, val isVisible: Boolean, val layerId: Int)
 
 data class TilesetProperties(
     val name: String,
-    val sourceImageName: String, // May need to derive this or store it if TileSet itself doesn't have it directly accessible in a user-friendly way
+    val sourceImageName: String,
     val tileCount: Int,
     val tileWidth: Int,
     val tileHeight: Int
 )
 
 data class TileInstanceProperties(
-    val globalTileID: Int, // It might be more useful to have the TGID
+    val globalTileID: Int,
     val x: Int, // x-coordinate in its layer
     val y: Int, // y-coordinate in its layer
     val layerId: Int
@@ -41,15 +40,12 @@ sealed interface PropertyUpdateAction {
         val isVisible: Boolean
     ) : PropertyUpdateAction
 
-    data class UpdateLayerTilePixelSize( // Renamed for clarity vs. UpdateMapTilePixelSize
+    data class UpdateLayerTilePixelSize(
         val layerId: Int,
         val newTileWidthPx: Int,
         val newTileHeightPx: Int,
         val intendedShape: TileShape
     ) : PropertyUpdateAction
-
-    // Future layer actions:
-    // data class UpdateLayerOffsets(val layerId: Int, val newOffsetX: Int, val newOffsetY: Int) : PropertyUpdateAction
 
     data class UpdateLayerGridSize(
         val layerId: Int,

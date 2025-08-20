@@ -27,19 +27,17 @@ fun TileSetPropertiesView(
     onPropertyChanged: (action: PropertyUpdateAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedShape by remember(tileSet.id, tileSet.tileShape) { // Key by id for consistency
+    var selectedShape by remember(tileSet.id, tileSet.tileShape) {
         mutableStateOf(tileSet.tileShape)
     }
-    var squareSizeInput by remember(tileSet.id, tileSet.tileSize.width, tileSet.tileShape) { // Key by id
-        mutableStateOf(
-            if (tileSet.tileShape == TileShape.SQUARE) tileSet.tileSize.width.toString()
-            else tileSet.tileSize.width.toString() // Default to width if not square initially
-        )
-    }
-    var tileWidthInput by remember(tileSet.id, tileSet.tileSize.width, tileSet.tileShape) { // Key by id
+    // Updated: Simplified remember for squareSizeInput
+    var squareSizeInput by remember(tileSet.id, tileSet.tileSize.width) {
         mutableStateOf(tileSet.tileSize.width.toString())
     }
-    var tileHeightInput by remember(tileSet.id, tileSet.tileSize.height, tileSet.tileShape) { // Key by id
+    var tileWidthInput by remember(tileSet.id, tileSet.tileSize.width) {
+        mutableStateOf(tileSet.tileSize.width.toString())
+    }
+    var tileHeightInput by remember(tileSet.id, tileSet.tileSize.height) {
         mutableStateOf(tileSet.tileSize.height.toString())
     }
     var parseError by remember { mutableStateOf<String?>(null) }
@@ -49,9 +47,8 @@ fun TileSetPropertiesView(
         mutableStateOf(TextFieldValue(tileSet.name))
     }
 
-    val focusManager = LocalFocusManager.current // Get FocusManager
+    val focusManager = LocalFocusManager.current
 
-    // Function to handle the name update logic
     val submitNameChange = {
         val newName = currentNameTfv.text.trim()
         if (newName.isNotBlank() && newName != tileSet.name) {
@@ -61,35 +58,28 @@ fun TileSetPropertiesView(
                     newName = newName
                 )
             )
-            // Optionally clear focus to signify completion and hide keyboard
             focusManager.clearFocus()
         } else if (newName.isBlank()) {
-            // If the name is blank, revert to the original name
-            // Or, you could show an error message instead/additionally
             currentNameTfv = TextFieldValue(tileSet.name)
-            // Optionally clear focus
             focusManager.clearFocus()
         } else {
-            // Name hasn't changed or only whitespace changed, just clear focus
             focusManager.clearFocus()
         }
     }
 
+    // Updated: LaunchedEffect to ensure all dimension inputs are reset from tileSet prop
     LaunchedEffect(tileSet.id, tileSet.name, tileSet.tileSize, tileSet.tileShape) {
-        // This ensures local state is correctly reset if the tileSet prop itself changes
         currentNameTfv = TextFieldValue(tileSet.name)
         selectedShape = tileSet.tileShape
         tileWidthInput = tileSet.tileSize.width.toString()
         tileHeightInput = tileSet.tileSize.height.toString()
-        if (tileSet.tileShape == TileShape.SQUARE) {
-            squareSizeInput = tileSet.tileSize.width.toString()
-        }
-        parseError = null // Clear parse error when tileSet changes
+        squareSizeInput = tileSet.tileSize.width.toString() // Always update from tileSet's width
+        parseError = null
     }
 
     Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            "Tileset: ${tileSet.name}", // This will update when tileSet.name changes from ViewModel
+            "Tileset: ${tileSet.name}",
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(bottom = 16.dp)
         )
@@ -102,27 +92,14 @@ fun TileSetPropertiesView(
             label = { Text("Name") },
             singleLine = true,
             keyboardOptions = KeyboardOptions.Default.copy(
-                imeAction = ImeAction.Done // Show "Done" action on keyboard
+                imeAction = ImeAction.Done
             ),
             keyboardActions = KeyboardActions(
-                onDone = { submitNameChange() } // Call submit logic on "Done"
+                onDone = { submitNameChange() }
             ),
             modifier = Modifier.fillMaxWidth()
-            // Removed .onFocusChanged for the name field,
-            // unless you still want to submit on focus lost as a fallback.
-            // If you want both, you can add it back:
-            // .onFocusChanged { focusState ->
-            //     if (!focusState.isFocused) {
-            //         // Check if the current text is different from tileSet.name before submitting
-            //         // to avoid redundant submissions if Enter was already pressed.
-            //         if (currentNameTfv.text.trim() != tileSet.name) {
-            //             submitNameChange()
-            //         }
-            //     }
-            // }
         )
 
-        // Tile Shape Dropdown
         Text("Tile Shape:", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 16.dp))
         Spacer(modifier = Modifier.height(8.dp))
         ExposedDropdownMenuBox(
@@ -152,15 +129,21 @@ fun TileSetPropertiesView(
                             dropdownExpanded = false
                             parseError = null
                             if (shape == TileShape.SQUARE) {
-                                // When switching to SQUARE, sync squareSizeInput with current width,
-                                // or if width is invalid, potentially with tileSet's current width.
                                 val currentW = tileWidthInput.toIntOrNull()
                                 squareSizeInput = if (currentW != null && currentW > 0) {
                                     tileWidthInput
                                 } else {
+                                    // Fallback to current tileSet's width if tileWidthInput is invalid
                                     tileSet.tileSize.width.toString()
                                 }
+                                // Also sync tileHeightInput to squareSizeInput when switching to SQUARE
+                                tileHeightInput = squareSizeInput
                             }
+                            // When switching to RECTANGLE, tileWidthInput and tileHeightInput
+                            // should retain their values (which might have been set by squareSizeInput previously
+                            // or by direct input if it was already RECTANGLE).
+                            // If squareSizeInput was the last thing edited, tileWidthInput and tileHeightInput
+                            // would already hold its value.
                         }
                     )
                 }
@@ -177,9 +160,6 @@ fun TileSetPropertiesView(
                 onValueChange = {
                     val filteredInput = it.filter { char -> char.isDigit() }
                     squareSizeInput = filteredInput
-                    // For SQUARE, tileWidthInput and tileHeightInput become slaves to squareSizeInput
-                    // This ensures that if the user switches back to RECTANGLE, these fields
-                    // have the last valid square size.
                     tileWidthInput = filteredInput
                     tileHeightInput = filteredInput
                     parseError = null
@@ -259,7 +239,6 @@ fun TileSetPropertiesView(
         }
 
         Spacer(modifier = Modifier.height(16.dp))
-        // Read-only info section
         Text(
             "Source: ${tileSet.sourceImage?.let { "Image (${it.width}x${it.height})" } ?: "None"}",
             style = MaterialTheme.typography.bodySmall

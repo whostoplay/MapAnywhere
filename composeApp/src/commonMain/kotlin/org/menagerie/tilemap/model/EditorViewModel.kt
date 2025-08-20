@@ -194,7 +194,9 @@ class TileMapEditorViewModel : PlatformViewModel() {
         val localId = extractLocalTileId(globalTileId)
         val tileSetOfSelectedTile = currentMap?.findTileSet(tsId)
 
-        if (tileSetOfSelectedTile != null && tileSetOfSelectedTile.getTileByLocalId(localId) != null) {
+        // --- MODIFICATION START ---
+        if (tileSetOfSelectedTile != null && localId >= 0 && localId < tileSetOfSelectedTile.totalTiles) {
+            // --- MODIFICATION END ---
             _uiState.update {
                 it.copy(
                     currentBrushId = globalTileId,
@@ -207,14 +209,17 @@ class TileMapEditorViewModel : PlatformViewModel() {
                 it.copy(
                     currentBrushId = TileMap.EMPTY_TILE_ID,
                     paletteError = null
+                    // Consider if currentTileSet should also be reset or handled differently here
                 )
             }
         } else {
             _uiState.update {
-                it.copy(paletteError = "Selected tile (TGID: $globalTileId) not found in any loaded TileSet.")
+                it.copy(paletteError = "Selected tile (TGID: $globalTileId) not found or invalid for TileSet ${tileSetOfSelectedTile?.name ?: "ID $tsId"}.")
+                // currentBrushId and currentTileSet remain unchanged on error
             }
         }
     }
+
 
     fun handleToolbarSelectionChange(newSelection: EditorSelection) {
         _uiState.update { currentState ->
@@ -279,6 +284,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
             var updatedMap = currentMap
             var updatedSelection = currentState.currentEditorSelection
             var updatedActiveHierarchyItemId = currentState.activeHierarchyItemId
+            var updatedCurrentTileSet = currentState.currentTileSet // Variable to hold potentially updated currentTileSet
 
             when (action) {
                 is PropertyUpdateAction.UpdateLayerName -> {
@@ -306,6 +312,9 @@ class TileMapEditorViewModel : PlatformViewModel() {
                     val updatedTileSet = tileSet.copy(name = action.newName)
                     updatedMap = currentMap.withTileSet(updatedTileSet)
                     updatedSelection = EditorSelection.TileSetSelected(updatedTileSet)
+                    if (updatedCurrentTileSet?.id == action.tileSetId) {
+                        updatedCurrentTileSet = updatedTileSet
+                    }
                 }
                 is PropertyUpdateAction.UpdateDefaultNewTileSetDimensions -> {
                     return@update currentState.copy(
@@ -351,21 +360,45 @@ class TileMapEditorViewModel : PlatformViewModel() {
                 }
                 is PropertyUpdateAction.UpdateTileSetDimensions -> {
                     val tileSet = currentMap.findTileSet(action.tileSetId) ?: return@update currentState
+
+                    val newTileSize = IntSize(width = action.newTileWidth, height = action.newTileHeight)
+
+                    val newColumns = if (tileSet.sourceImage != null && action.newTileWidth > 0) {
+                        tileSet.sourceImage.width / action.newTileWidth
+                    } else {
+                        tileSet.columns
+                    }
+                    val newRows = if (tileSet.sourceImage != null && action.newTileHeight > 0) {
+                        tileSet.sourceImage.height / action.newTileHeight
+                    } else {
+                        tileSet.rows
+                    }
+
                     val updatedTileSetMeta = tileSet.copy(
-                        tileSize = IntSize(width = action.newTileWidth, height = action.newTileHeight),
-                        tileShape = action.newShape
+                        tileSize = newTileSize,
+                        tileShape = action.newShape,
+                        columns = newColumns,
+                        rows = newRows
                     )
                     updatedMap = currentMap.withTileSet(updatedTileSetMeta)
                     updatedSelection = EditorSelection.TileSetSelected(updatedTileSetMeta)
+                    // --- MODIFICATION START ---
+                    if (updatedCurrentTileSet?.id == action.tileSetId) {
+                        updatedCurrentTileSet = updatedTileSetMeta
+                    }
+                    // --- MODIFICATION END ---
                 }
             }
             currentState.copy(
                 tileMap = updatedMap,
                 currentEditorSelection = updatedSelection,
-                activeHierarchyItemId = updatedActiveHierarchyItemId
+                activeHierarchyItemId = updatedActiveHierarchyItemId,
+                currentTileSet = updatedCurrentTileSet // Apply the potentially updated currentTileSet
             )
         }
     }
+
+
 
     fun addNewLayer(name: String = "New Layer") {
         _uiState.update { currentState ->

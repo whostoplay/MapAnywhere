@@ -90,6 +90,17 @@ data class TileSet(
 }
 
 /**
+ * Placeholder for Terrain data.
+ * @property id Unique identifier for this terrain within its layer.
+ * @property name Descriptive name for the terrain.
+ */
+data class Terrain(
+    val id: Int,
+    val name: String
+    // Future properties like associated tiles, rules, etc. can be added here
+)
+
+/**
  * A single layer of the tile map. Each layer defines its own grid dimensions,
  * the pixel size and shape of its tiles, and its rendering properties.
  *
@@ -107,6 +118,7 @@ data class TileSet(
  * @property offsetX Pixel offset for rendering this layer on the X-axis relative to the map's origin.
  * @property offsetY Pixel offset for rendering this layer on the Y-axis relative to the map's origin.
  * @property properties Custom key-value data associated with this layer (e.g., "parallaxFactor": 0.5).
+ * @property terrains List of `Terrain` objects belonging to this layer.
  */
 data class MapLayer(
     val id: Int,
@@ -121,7 +133,8 @@ data class MapLayer(
     val opacity: Float = 1.0f,
     val offsetX: Int = 0,
     val offsetY: Int = 0,
-    val properties: Map<String, Any> = emptyMap()
+    val properties: Map<String, Any> = emptyMap(),
+    val terrains: List<Terrain> = emptyList()
 ) {
     init {
         require(layerGridWidth > 0 && layerGridHeight > 0) {
@@ -164,7 +177,8 @@ data class MapLayer(
                 isVisible = isVisible,
                 opacity = opacity.coerceIn(0.0f, 1.0f),
                 offsetX = offsetX,
-                offsetY = offsetY
+                offsetY = offsetY,
+                terrains = emptyList() // Initialize terrains
             )
         }
     }
@@ -248,6 +262,7 @@ data class MapLayer(
         newIsVisible: Boolean? = null,
         newOpacity: Float? = null,
         newCustomProperties: Map<String, Any>? = null
+        // newTerrains: List<Terrain>? = null // Not adding a direct modifier for terrains here yet
     ): MapLayer {
         return this.copy(
             name = newName ?: this.name,
@@ -258,7 +273,8 @@ data class MapLayer(
             offsetY = newOffsetY ?: this.offsetY,
             isVisible = newIsVisible ?: this.isVisible,
             opacity = newOpacity?.coerceIn(0.0f, 1.0f) ?: this.opacity,
-            properties = newCustomProperties ?: this.properties
+            properties = newCustomProperties ?: this.properties,
+            terrains = this.terrains // Ensure terrains are copied; explicit modification will be handled elsewhere
         )
     }
 
@@ -271,7 +287,8 @@ data class MapLayer(
                 tilePixelHeight == other.tilePixelHeight && tileShape == other.tileShape &&
                 isVisible == other.isVisible && opacity == other.opacity &&
                 offsetX == other.offsetX && offsetY == other.offsetY &&
-                properties == other.properties && data.contentEquals(other.data)
+                properties == other.properties && data.contentEquals(other.data) &&
+                terrains == other.terrains // Include terrains in equality check
     }
 
     override fun hashCode(): Int {
@@ -288,6 +305,7 @@ data class MapLayer(
         result = 31 * result + offsetX
         result = 31 * result + offsetY
         result = 31 * result + properties.hashCode()
+        result = 31 * result + terrains.hashCode() // Include terrains in hash code
         return result
     }
 }

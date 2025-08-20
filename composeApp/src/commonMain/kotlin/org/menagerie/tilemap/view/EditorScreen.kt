@@ -34,7 +34,7 @@ private val ACTION_TOOLBAR_MAX_WIDTH = 150.dp
 
 // LayerManagementView
 private val LAYER_MANAGEMENT_VIEW_DEFAULT_WIDTH = 150.dp
-val LAYER_MANAGEMENT_VIEW_MIN_WIDTH = 50.dp
+val LAYER_MANAGEMENT_VIEW_MIN_WIDTH = 50.dp // Referenced by LayerManager.kt
 private val LAYER_MANAGEMENT_VIEW_MAX_WIDTH = 300.dp
 
 // PaletteOrDropArea
@@ -90,7 +90,40 @@ fun TileMapEditorView(
         val layerManagementActions = remember(viewModel) {
             LayerManagementViewActions(
                 onAddNewLayer = { viewModel.addNewLayer() },
-                onSelectLayer = { layerId -> viewModel.selectLayer(layerId) }
+                onSelectItem = { itemId, itemType ->
+                  viewModel.selectHierarchyItem(itemId, itemType)
+                },
+                onToggleLayerVisibility = { layerId ->
+                    viewModel.toggleLayerVisibility(layerId)
+                },
+                onReorderLayer = { draggedId, targetId ->
+                    // TODO: viewModel.reorderLayer(draggedId, targetId)
+                    println("Reorder layer $draggedId to $targetId")
+                },
+                onAddTerrainToLayer = { layerId ->
+                    // TODO: viewModel.addTerrainToLayer(layerId)
+                    println("Add terrain to layer $layerId")
+                },
+                onDeleteLayer = { layerId ->
+                    // TODO: viewModel.deleteLayer(layerId)
+                    println("Delete layer $layerId")
+                },
+                onDeleteTerrain = { layerId, terrainId ->
+                    // TODO: viewModel.deleteTerrain(layerId, terrainId)
+                    println("Delete terrain $terrainId from layer $layerId")
+                },
+                onMapContextMenuRequested = { itemId ->
+                    // TODO: viewModel.requestMapContextMenu(itemId)
+                    println("Context menu for map $itemId")
+                },
+                onLayerContextMenuRequested = { itemId, layerId ->
+                    // TODO: viewModel.requestLayerContextMenu(itemId, layerId)
+                    println("Context menu for layer $itemId (original ID: $layerId)")
+                },
+                onTerrainContextMenuRequested = { itemId, layerId, terrainId ->
+                    // TODO: viewModel.requestTerrainContextMenu(itemId, layerId, terrainId)
+                    println("Context menu for terrain $itemId (original ID: $terrainId, in layer: $layerId)")
+                }
             )
         }
 
@@ -98,8 +131,9 @@ fun TileMapEditorView(
             modifier = Modifier
                 .fillMaxHeight()
                 .width(if (isLayerManagementViewExpanded) layerManagementViewWidth else TOOLBAR_COLLAPSED_WIDTH),
+            mapName = uiState.tileMap?.mapName ?: "Map", // Provide map name
             layers = uiState.tileMap?.layers ?: emptyList(),
-            activeLayerId = uiState.tileMap?.activeLayerId,
+            activeItemId = uiState.activeHierarchyItemId, // Use new activeItemId from UiState
             actions = layerManagementActions,
             isExpanded = isLayerManagementViewExpanded,
             onToggleExpanded = { isLayerManagementViewExpanded = !isLayerManagementViewExpanded },

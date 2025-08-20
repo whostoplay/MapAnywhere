@@ -31,7 +31,8 @@ data class TileMapEditorUiState(
     val paletteError: String? = null,
     val isRequestingNewTileSetLoad: Boolean = false,
     val editorCanvasActualSize: IntSize = IntSize.Zero,
-    val transientPaletteSuccessMessage: String? = null
+    val transientPaletteSuccessMessage: String? = null,
+    val expandedHierarchyItemIds: Set<String> = setOf("map_root"),
 )
 
 class TileMapEditorViewModel : PlatformViewModel() {
@@ -265,7 +266,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
                     updatedState = updatedState.copy(activeHierarchyItemId = newActiveHierarchyItemId)
                 }
                 is TileInstanceSelected -> {
-                    println("TileInstanceSelected in handleToolbarSelectionChange - activeHierarchyItemId not set yet.")
+                    // Placeholder for future logic
                 }
             }
             updatedState
@@ -291,7 +292,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
                     }
                 }
                 is PropertyUpdateAction.UpdateLayerVisibility -> {
-                    updatedMap = currentMap.withUpdatedLayerProperties(action.layerId, newIsVisible = action.isVisible) // Corrected: action.isVisible
+                    updatedMap = currentMap.withUpdatedLayerProperties(action.layerId, newIsVisible = action.isVisible)
                     val updatedLayer = updatedMap.getLayerById(action.layerId)
                     if (updatedLayer != null) {
                         updatedSelection = EditorSelection.LayerSelected(LayerProperties(name = updatedLayer.name, isVisible = updatedLayer.isVisible, layerId = updatedLayer.id))
@@ -306,27 +307,27 @@ class TileMapEditorViewModel : PlatformViewModel() {
                     updatedMap = currentMap.withTileSet(updatedTileSet)
                     updatedSelection = EditorSelection.TileSetSelected(updatedTileSet)
                 }
-                 is PropertyUpdateAction.UpdateDefaultNewTileSetDimensions -> {
-                     return@update currentState.copy(
-                         newTileSetAssumedWidth = action.newDefaultWidth, // Corrected: action.newDefaultWidth
-                         newTileSetAssumedHeight = action.newDefaultHeight // Corrected: action.newDefaultHeight
-                     )
+                is PropertyUpdateAction.UpdateDefaultNewTileSetDimensions -> {
+                    return@update currentState.copy(
+                        newTileSetAssumedWidth = action.newDefaultWidth,
+                        newTileSetAssumedHeight = action.newDefaultHeight
+                    )
                 }
                 is PropertyUpdateAction.UpdateDefaultNewLayerGridDimensions -> {
                     val updatedMapWithDefaults = updatedMap.copy(
-                        defaultNewLayerGridWidth = action.newDefaultGridWidth, // Corrected: action.newDefaultGridWidth
-                        defaultNewLayerGridHeight = action.newDefaultGridHeight // Corrected: action.newDefaultGridHeight
+                        defaultNewLayerGridWidth = action.newDefaultGridWidth,
+                        defaultNewLayerGridHeight = action.newDefaultGridHeight
                     )
                     return@update currentState.copy(tileMap = updatedMapWithDefaults)
                 }
                 is PropertyUpdateAction.UpdateLayerTilePixelSize -> {
                     updatedMap = currentMap.withUpdatedLayerProperties(
                         layerId = action.layerId,
-                        newTilePixelWidth = action.newTileWidthPx, // Corrected: action.newTileWidthPx
-                        newTilePixelHeight = action.newTileHeightPx, // Corrected: action.newTileHeightPx
-                        newTileShape = action.intendedShape // Corrected: action.intendedShape
+                        newTilePixelWidth = action.newTileWidthPx,
+                        newTilePixelHeight = action.newTileHeightPx,
+                        newTileShape = action.intendedShape
                     )
-                     val updatedLayer = updatedMap.getLayerById(action.layerId)
+                    val updatedLayer = updatedMap.getLayerById(action.layerId)
                     if (updatedLayer != null) {
                         updatedSelection = EditorSelection.LayerSelected(LayerProperties(name = updatedLayer.name, isVisible = updatedLayer.isVisible, layerId = updatedLayer.id))
                     } else {
@@ -334,25 +335,25 @@ class TileMapEditorViewModel : PlatformViewModel() {
                         updatedActiveHierarchyItemId = "map_root"
                     }
                 }
-                 is PropertyUpdateAction.UpdateLayerGridSize -> {
-                     updatedMap = currentMap.withUpdatedLayerProperties(
-                         layerId = action.layerId,
-                         newLayerGridWidth = action.newGridWidth, // Corrected: action.newGridWidth
-                         newLayerGridHeight = action.newGridHeight // Corrected: action.newGridHeight
-                     )
-                     val updatedLayer = updatedMap.getLayerById(action.layerId)
-                     if (updatedLayer != null) {
-                         updatedSelection = EditorSelection.LayerSelected(LayerProperties(name = updatedLayer.name, isVisible = updatedLayer.isVisible, layerId = updatedLayer.id))
-                     } else {
-                         updatedSelection = EditorSelection.MapSelected(updatedMap)
-                         updatedActiveHierarchyItemId = "map_root"
-                     }
-                 }
+                is PropertyUpdateAction.UpdateLayerGridSize -> {
+                    updatedMap = currentMap.withUpdatedLayerProperties(
+                        layerId = action.layerId,
+                        newLayerGridWidth = action.newGridWidth,
+                        newLayerGridHeight = action.newGridHeight
+                    )
+                    val updatedLayer = updatedMap.getLayerById(action.layerId)
+                    if (updatedLayer != null) {
+                        updatedSelection = EditorSelection.LayerSelected(LayerProperties(name = updatedLayer.name, isVisible = updatedLayer.isVisible, layerId = updatedLayer.id))
+                    } else {
+                        updatedSelection = EditorSelection.MapSelected(updatedMap)
+                        updatedActiveHierarchyItemId = "map_root"
+                    }
+                }
                 is PropertyUpdateAction.UpdateTileSetDimensions -> {
                     val tileSet = currentMap.findTileSet(action.tileSetId) ?: return@update currentState
                     val updatedTileSetMeta = tileSet.copy(
                         tileSize = IntSize(width = action.newTileWidth, height = action.newTileHeight),
-                        tileShape = action.newShape // Corrected: action.newShape
+                        tileShape = action.newShape
                     )
                     updatedMap = currentMap.withTileSet(updatedTileSetMeta)
                     updatedSelection = EditorSelection.TileSetSelected(updatedTileSetMeta)
@@ -433,7 +434,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
         }
     }
 
-     fun setActivePaletteTileSet(tileSet: TileSet) {
+    fun setActivePaletteTileSet(tileSet: TileSet) {
         _uiState.update {
             val firstTileLocalId = tileSet.tiles.keys.minOrNull() ?: 0
             val newBrushId = if (tileSet.totalTiles > 0 && tileSet.id != TileMap.EMPTY_TILE_ID) {
@@ -476,12 +477,12 @@ class TileMapEditorViewModel : PlatformViewModel() {
                     if (layer != null) {
                         newSelection = EditorSelection.LayerSelected(LayerProperties(name = layer.name, isVisible = layer.isVisible, layerId = layer.id))
                         if (currentMap.activeLayerId != layer.id) {
-                           return@update currentState.copy(
-                               tileMap = currentMap.withActiveLayer(layer.id),
-                               activeHierarchyItemId = finalActiveHierarchyItemId,
-                               currentEditorSelection = newSelection,
-                               paletteError = null
-                           )
+                            return@update currentState.copy(
+                                tileMap = currentMap.withActiveLayer(layer.id),
+                                activeHierarchyItemId = finalActiveHierarchyItemId,
+                                currentEditorSelection = newSelection,
+                                paletteError = null
+                            )
                         }
                     } else {
                         newSelection = EditorSelection.MapSelected(currentMap)
@@ -501,7 +502,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
                     if (layer != null) {
                         newSelection = EditorSelection.LayerSelected(LayerProperties(name = layer.name, isVisible = layer.isVisible, layerId = layer.id))
                         finalActiveHierarchyItemId = "layer_${layer.id}"
-                         val updatedMapWithActiveLayer = if (currentMap.activeLayerId != layer.id) {
+                        val updatedMapWithActiveLayer = if (currentMap.activeLayerId != layer.id) {
                             currentMap.withActiveLayer(layer.id)
                         } else {
                             currentMap
@@ -533,52 +534,77 @@ class TileMapEditorViewModel : PlatformViewModel() {
 
     fun toggleLayerVisibility(layerId: Int) {
         val layer = _uiState.value.tileMap?.getLayerById(layerId) ?: return
-        updateProperty(PropertyUpdateAction.UpdateLayerVisibility(layerId, !layer.isVisible)) // Uses corrected action.isVisible
-        println("ViewModel: Toggle visibility for layer $layerId")
+        updateProperty(PropertyUpdateAction.UpdateLayerVisibility(layerId, !layer.isVisible))
     }
 
     fun reorderLayer(draggedLayerId: Int, targetLayerId: Int) {
-         _uiState.update { currentState ->
+        _uiState.update { currentState ->
             val currentMap = currentState.tileMap ?: return@update currentState
-            val layers = currentMap.layers.toMutableList()
-            val draggedIndex = layers.indexOfFirst { it.id == draggedLayerId }
-            val targetIndex = layers.indexOfFirst { it.id == targetLayerId }
+            val currentLayers = currentMap.layers
 
-            if (draggedIndex == -1 || targetIndex == -1 || draggedIndex == targetIndex) {
+            val draggedItemIndex = currentLayers.indexOfFirst { it.id == draggedLayerId }
+
+            if (draggedItemIndex == -1) {
                 return@update currentState
             }
 
-            val draggedItem = layers.removeAt(draggedIndex)
-            val actualTargetIndex = if (draggedIndex < targetIndex) targetIndex -1 else targetIndex
-            layers.add(actualTargetIndex, draggedItem)
+            val draggedItem = currentLayers[draggedItemIndex]
+            val remainingLayers = currentLayers.toMutableList().apply { removeAt(draggedItemIndex) }
 
-            val reorderedIds = layers.map { it.id }
-            val updatedMap = currentMap.withReorderedLayers(reorderedIds)
+            val finalInsertionIndex: Int
+            if (targetLayerId == -1) {
+                finalInsertionIndex = remainingLayers.size
+            } else {
+                val targetItemIndexInRemaining = remainingLayers.indexOfFirst { it.id == targetLayerId }
+                if (targetItemIndexInRemaining == -1) {
+                    return@update currentState
+                }
+                finalInsertionIndex = targetItemIndexInRemaining
+            }
+
+            val newLayersProvisional = remainingLayers.toMutableList().apply { add(finalInsertionIndex, draggedItem) }
+
+            if (newLayersProvisional.map { it.id } == currentLayers.map { it.id }) {
+                return@update currentState
+            }
+
+            val newOrderedIds = newLayersProvisional.map { it.id }
+            val updatedMap = currentMap.withReorderedLayers(newOrderedIds)
 
             currentState.copy(tileMap = updatedMap)
         }
-        println("ViewModel: Reorder layer $draggedLayerId to $targetLayerId's position")
     }
 
+
     fun addTerrainToLayer(layerId: Int) {
-        println("ViewModel: Add terrain to layer $layerId (Not Implemented)")
         _uiState.update { it.copy(paletteError = "Adding terrains not implemented yet.") }
     }
 
     fun deleteTerrain(layerId: Int, terrainId: Int) {
-        println("ViewModel: Delete terrain $terrainId from layer $layerId (Not Implemented)")
-         _uiState.update { it.copy(paletteError = "Deleting terrains not implemented yet.") }
+        _uiState.update { it.copy(paletteError = "Deleting terrains not implemented yet.") }
     }
 
     fun requestMapContextMenu(itemId: String) {
-        println("ViewModel: Request context menu for map item $itemId")
+        // Placeholder for future logic
     }
 
     fun requestLayerContextMenu(itemId: String, layerId: Int) {
-        println("ViewModel: Request context menu for layer item $itemId (Layer ID: $layerId)")
+        // Placeholder for future logic
     }
 
     fun requestTerrainContextMenu(itemId: String, layerId: Int, terrainId: Int) {
-        println("ViewModel: Request context menu for terrain item $itemId (Layer ID: $layerId, Terrain ID: $terrainId)")
+        // Placeholder for future logic
+    }
+
+    fun toggleHierarchyItemExpansion(itemId: String) {
+        _uiState.update { currentState ->
+            val newExpandedIds = currentState.expandedHierarchyItemIds.toMutableSet()
+            if (newExpandedIds.contains(itemId)) {
+                newExpandedIds.remove(itemId)
+            } else {
+                newExpandedIds.add(itemId)
+            }
+            currentState.copy(expandedHierarchyItemIds = newExpandedIds)
+        }
     }
 }

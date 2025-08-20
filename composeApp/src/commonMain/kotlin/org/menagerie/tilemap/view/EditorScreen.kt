@@ -91,54 +91,49 @@ fun TileMapEditorView(
             LayerManagementViewActions(
                 onAddNewLayer = { viewModel.addNewLayer() },
                 onSelectItem = { itemId, itemType ->
-                  viewModel.selectHierarchyItem(itemId, itemType)
+                    viewModel.selectHierarchyItem(itemId, itemType)
                 },
                 onToggleLayerVisibility = { layerId ->
                     viewModel.toggleLayerVisibility(layerId)
                 },
-                onReorderLayer = { draggedId, targetId ->
-                    // TODO: viewModel.reorderLayer(draggedId, targetId)
-                    println("Reorder layer $draggedId to $targetId")
+                onReorderLayer = { draggedIdString, targetIdString ->
+                    val draggedId = draggedIdString
+                    val targetId = targetIdString
+                    viewModel.reorderLayer(draggedId, targetId)
                 },
                 onAddTerrainToLayer = { layerId ->
                     // TODO: viewModel.addTerrainToLayer(layerId)
                     println("Add terrain to layer $layerId")
                 },
                 onDeleteLayer = { layerId ->
-                    // TODO: viewModel.deleteLayer(layerId)
-                    println("Delete layer $layerId")
+                     viewModel.deleteLayer(layerId) // Make sure this is implemented in VM
                 },
                 onDeleteTerrain = { layerId, terrainId ->
                     // TODO: viewModel.deleteTerrain(layerId, terrainId)
                     println("Delete terrain $terrainId from layer $layerId")
                 },
-                onMapContextMenuRequested = { itemId ->
-                    // TODO: viewModel.requestMapContextMenu(itemId)
-                    println("Context menu for map $itemId")
-                },
-                onLayerContextMenuRequested = { itemId, layerId ->
-                    // TODO: viewModel.requestLayerContextMenu(itemId, layerId)
-                    println("Context menu for layer $itemId (original ID: $layerId)")
-                },
-                onTerrainContextMenuRequested = { itemId, layerId, terrainId ->
-                    // TODO: viewModel.requestTerrainContextMenu(itemId, layerId, terrainId)
-                    println("Context menu for terrain $itemId (original ID: $terrainId, in layer: $layerId)")
+                onToggleItemExpansion = { itemId -> // Updated
+                    viewModel.toggleHierarchyItemExpansion(itemId)
                 }
             )
         }
 
-        LayerManagementView(
+        HierarchyView(
             modifier = Modifier
                 .fillMaxHeight()
                 .width(if (isLayerManagementViewExpanded) layerManagementViewWidth else TOOLBAR_COLLAPSED_WIDTH),
-            mapName = uiState.tileMap?.mapName ?: "Map", // Provide map name
+            mapName = uiState.tileMap?.mapName ?: "Map",
             layers = uiState.tileMap?.layers ?: emptyList(),
-            activeItemId = uiState.activeHierarchyItemId, // Use new activeItemId from UiState
+            activeItemId = uiState.activeHierarchyItemId,
+            expandedItemIds = uiState.expandedHierarchyItemIds, // Updated
             actions = layerManagementActions,
-            isExpanded = isLayerManagementViewExpanded,
+            isExpanded = isLayerManagementViewExpanded, // Panel expansion
             onToggleExpanded = { isLayerManagementViewExpanded = !isLayerManagementViewExpanded },
             onResize = { delta ->
-                layerManagementViewWidth = (layerManagementViewWidth + delta).coerceIn(LAYER_MANAGEMENT_VIEW_MIN_WIDTH, LAYER_MANAGEMENT_VIEW_MAX_WIDTH)
+                layerManagementViewWidth = (layerManagementViewWidth + delta).coerceIn(
+                    LAYER_MANAGEMENT_VIEW_MIN_WIDTH,
+                    LAYER_MANAGEMENT_VIEW_MAX_WIDTH
+                )
             },
             currentWidth = if (isLayerManagementViewExpanded) layerManagementViewWidth else TOOLBAR_COLLAPSED_WIDTH
         )

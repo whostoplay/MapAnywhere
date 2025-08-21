@@ -22,6 +22,8 @@ sealed interface EditorSelection {
     data class MapSelected(val tileMap: TileMap) : EditorSelection
     data class LayerSelected(val layer: LayerProperties) : EditorSelection
     data class TileSetSelected(val tileset: TileSet) : EditorSelection // Pass the full TileSet
+    // Added TerrainSelected
+    data class TerrainSelected(val terrainId: Int, val layerId: Int) : EditorSelection 
     data class TileInstanceSelected(val tileInstance: TileInstanceProperties) : EditorSelection
 }
 
@@ -73,5 +75,10 @@ sealed interface PropertyUpdateAction {
         val tileSetId: Int,
         val newName: String
     ) : PropertyUpdateAction
-}
 
+    // --- Terrain Actions ---
+    data class UpdateTerrainName(
+        val terrainId: Int,
+        val newName: String
+    ) : PropertyUpdateAction
+}

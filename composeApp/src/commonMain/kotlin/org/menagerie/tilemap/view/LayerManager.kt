@@ -61,14 +61,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import org.menagerie.tilemap.model.MapLayer
 import org.menagerie.tilemap.model.Platform
-import org.menagerie.tilemap.model.Terrain
+import org.menagerie.tilemap.model.Terrain // Keep this import
 import org.menagerie.tilemap.model.getCurrentPlatform
 import kotlin.math.roundToInt
 
 
 // Enum to define the type of item in the hierarchy
 enum class HierarchyItemType {
-    MAP, LAYER, TERRAIN
+    MAP, LAYER, TERRAIN, TILESET
 }
 
 data class LayerManagementViewActions(
@@ -76,7 +76,7 @@ data class LayerManagementViewActions(
     val onSelectItem: (itemId: String, itemType: HierarchyItemType) -> Unit,
     val onToggleLayerVisibility: (layerId: Int) -> Unit,
     val onReorderLayer: (draggedLayerId: Int, targetLayerId: Int) -> Unit,
-    val onAddTerrainToLayer: (layerId: Int) -> Unit,
+    val onAddTerrainToLayer: (layerId: Int) -> Unit, // Consider passing baseTileSetId if needed directly
     val onDeleteLayer: (layerId: Int) -> Unit,
     val onDeleteTerrain: (layerId: Int, terrainId: Int) -> Unit,
     val onToggleItemExpansion: (itemId: String) -> Unit,
@@ -87,6 +87,7 @@ fun HierarchyView(
     modifier: Modifier = Modifier,
     mapName: String = "Map",
     layers: List<MapLayer>,
+    allTerrains: Map<Int, Terrain>, // Added: Pass all terrains from the map
     activeItemId: String?,
     expandedItemIds: Set<String>,
     actions: LayerManagementViewActions,
@@ -111,7 +112,8 @@ fun HierarchyView(
     val itemBoundsInLazyColumn = remember { mutableMapOf<String, Rect>() }
     var headerRowHeightPx by remember { mutableStateOf(0f) }
 
-    val flatHierarchyList = remember(mapName, layers, activeItemId, expandedItemIds) {
+    val flatHierarchyList = remember(mapName, layers, allTerrains, activeItemId, expandedItemIds) {
+         println("Rebuilding flatHierarchyList. expandedItemIds: $expandedItemIds, layers count: ${layers.size}, allTerrains count: ${allTerrains.size}") // Debug line 1
         val list = mutableListOf<HierarchyListItem>()
         val mapListItem = HierarchyListItem(
             id = mapNodeId,
@@ -132,7 +134,9 @@ fun HierarchyView(
         if (mapListItem.isExpanded) {
             layers.forEachIndexed { layerIndex, layer ->
                 val layerNodeId = "layer_${layer.id}"
-                val isLastLayer = layerIndex == layers.size - 1
+                val isLayerActuallyExpanded = expandedItemIds.contains(layerNodeId) // Explicit check against the prop
+                 println("Processing Layer: ${layer.name} (ID: $layerNodeId), ViewModel says expanded: $isLayerActuallyExpanded, terrainIds: ${layer.terrainIds}") // Debug line 2
+
                 val layerItem = HierarchyListItem(
                     id = layerNodeId,
                     parentId = mapNodeId,
@@ -143,18 +147,27 @@ fun HierarchyView(
                     isVisibilityToggleable = true,
                     isVisibleActual = layer.isVisible,
                     isSelected = activeItemId == layerNodeId,
-                    isExpanded = expandedItemIds.contains(layerNodeId),
-                    isLastChild = isLastLayer,
+                    isExpanded = isLayerActuallyExpanded, // Use the explicit check
+                    isLastChild = (layerIndex == layers.size - 1) && (layer.terrainIds.isEmpty() || !isLayerActuallyExpanded),
                     parentLineStates = emptyList()
                 )
                 list.add(layerItem)
 
-                if (layerItem.isExpanded) {
-                    layer.terrains.forEachIndexed { terrainIndex, terrain ->
+                if (layerItem.isExpanded) { // This uses layerItem.isExpanded which is now based on the direct check
+                    val terrainsInLayer = layer.terrainIds.mapNotNull { terrainId ->
+                        allTerrains[terrainId].also {
+                             if (it == null) println("Terrain ID $terrainId NOT found in allTerrains for layer ${layer.name}") // Debug line 3
+                        }
+                    }
+                     if (terrainsInLayer.isNotEmpty()) println("Layer ${layer.name} has resolved terrains: ${terrainsInLayer.map { it.name }}") // Debug line 4
+
+
+                    terrainsInLayer.forEachIndexed { terrainIndex, terrain ->
+                        // println("Adding Terrain: ${terrain.name} to Layer: ${layer.name}") // Debug line 5
                         val terrainNodeId = "layer_${layer.id}_terrain_${terrain.id}"
-                        val isLastTerrain = terrainIndex == layer.terrains.size - 1
+                        val isLastTerrain = terrainIndex == terrainsInLayer.size - 1
                         val terrainParentLineStates = listOf(
-                            if (isLastLayer) ParentLineState.NONE else ParentLineState.CONTINUOUS
+                            if (layerIndex == layers.size - 1) ParentLineState.NONE else ParentLineState.CONTINUOUS
                         )
                         list.add(
                             HierarchyListItem(
@@ -173,8 +186,18 @@ fun HierarchyView(
                             )
                         )
                     }
+                    if (terrainsInLayer.isNotEmpty()) {
+                        // The existing logic for isLastChild here seems correct,
+                        // it makes the layer NOT the last child if it's the actual last layer AND has expanded terrains.
+                        list.find { it.id == layerNodeId }?.isLastChild = (layerIndex == layers.size - 1) && !layerItem.isExpanded // This should be false if expanded
+                    }
                 }
             }
+        }
+        if (layers.isEmpty() || !mapListItem.isExpanded) {
+            list.find { it.id == mapNodeId }?.isLastChild = true
+        } else {
+            list.find { it.id == mapNodeId }?.isLastChild = false
         }
         list
     }
@@ -209,7 +232,7 @@ fun HierarchyView(
                         )
                     }
                     if (isExpanded) {
-                        if (currentWidth >= LAYER_MANAGEMENT_VIEW_MIN_WIDTH * 3) { // Assuming LAYER_MANAGEMENT_VIEW_MIN_WIDTH is defined elsewhere
+                        if (currentWidth >= LAYER_MANAGEMENT_VIEW_MIN_WIDTH * 2) {
                             Text(
                                 "Hierarchy",
                                 style = MaterialTheme.typography.titleSmall,
@@ -272,9 +295,10 @@ fun HierarchyView(
                                         contextMenuState = Pair(item.id, globalClickOffset)
                                     },
                                     onDragStart = { startedItem, grabOffset ->
-                                        if (startedItem.itemType == HierarchyItemType.LAYER) {
+                                        if (startedItem.itemType == HierarchyItemType.LAYER) { // Only layers are draggable for now
                                             val currentItemBounds = itemBoundsInLazyColumn[startedItem.id]
                                             if (currentItemBounds == null) {
+                                                // Should not happen if item is rendered
                                                 return@LayerItem
                                             }
                                             val currentActualTopY = currentItemBounds.top
@@ -301,7 +325,9 @@ fun HierarchyView(
                                                 val ghostCenterOffsetYWithinDraggedItem = draggedItemHeight / 2f
                                                 val currentGhostCenterY = ghostDisplayTopY + ghostCenterOffsetYWithinDraggedItem
 
+                                                // Find drop target
                                                 for (targetCandidateItem in flatHierarchyList) {
+                                                    // Can only drop onto other layers
                                                     if (targetCandidateItem.id == currentDraggedItem.id || targetCandidateItem.itemType != HierarchyItemType.LAYER) {
                                                         continue
                                                     }
@@ -317,23 +343,27 @@ fun HierarchyView(
                                                         val targetCenterY = (targetTop + targetBottom) / 2f
                                                         val isDropBefore = currentGhostCenterY < targetCenterY
                                                         newDropTargetInfo = Pair(targetCandidateItem, isDropBefore)
-                                                        break
+                                                        break // Found a potential drop target
                                                     }
                                                 }
                                             }
+                                            // Update dropTargetInfo only if it has actually changed to avoid recomposition
                                             if (dropTargetInfo?.first?.id != newDropTargetInfo?.first?.id || dropTargetInfo?.second != newDropTargetInfo?.second) {
                                                 dropTargetInfo = newDropTargetInfo
                                             }
                                         }
                                     },
                                     onDragEnd = {
+                                        // Capture current state as it might change during processing
                                         var localDropTargetInfo: Pair<HierarchyListItem, Boolean>? = null
-                                        val capturedDraggedItem = draggedItem
+                                        val capturedDraggedItem = draggedItem // Store a copy for stable access
 
+                                        // Recalculate final drop target based on final drag position
+                                        // This logic is similar to onDrag, can be DRYed up if needed
                                         if (capturedDraggedItem != null) {
                                             val draggedItemHeight = itemHeights[capturedDraggedItem.id]
                                             if (draggedItemHeight == null) {
-                                                // Error case, draggedItemHeight is null
+                                                // Error case or item disappeared
                                             } else {
                                                 val ghostDisplayTopY = initialDraggedItemRenderTopY + dragDelta.y - grabPointInDraggedItem.y
                                                 val ghostDisplayBottomY = ghostDisplayTopY + draggedItemHeight
@@ -361,13 +391,15 @@ fun HierarchyView(
                                                 }
                                             }
                                         }
-                                        dropTargetInfo = localDropTargetInfo
+                                        dropTargetInfo = localDropTargetInfo // Set the final drop target
 
+                                        // Perform reorder action
                                         if (capturedDraggedItem != null) {
-                                            val capturedDropTargetInfo = dropTargetInfo
+                                            val capturedDropTargetInfo = dropTargetInfo // Use the final calculated drop target
 
                                             if (capturedDropTargetInfo != null) {
                                                 val (targetHierarchyItem, isDropBeforeTarget) = capturedDropTargetInfo
+                                                // Ensure we are dragging a layer onto another layer and it's not the same layer
                                                 if (capturedDraggedItem.id != targetHierarchyItem.id &&
                                                     capturedDraggedItem.itemType == HierarchyItemType.LAYER &&
                                                     targetHierarchyItem.itemType == HierarchyItemType.LAYER
@@ -376,37 +408,41 @@ fun HierarchyView(
                                                     val targetLayerOriginalId = (targetHierarchyItem.originalData as? MapLayer)?.id
 
                                                     if (draggedLayerOriginalId == null || targetLayerOriginalId == null) {
-                                                        // Error case, could not get original MapLayer IDs
+                                                        // Error: could not resolve original layer IDs
                                                     } else {
                                                         var finalTargetIdForAction: Int? = null
 
+                                                        // Determine the ID of the layer *before* which the dragged layer should be placed
+                                                        // or -1 to place at the end.
                                                         if (isDropBeforeTarget) {
                                                             finalTargetIdForAction = targetLayerOriginalId
+                                                            // No-op check: if dragging before target and item is already there
                                                             val targetIndex = layers.indexOfFirst { it.id == targetLayerOriginalId }
                                                             if (targetIndex > 0 && layers[targetIndex - 1].id == draggedLayerOriginalId) {
-                                                                finalTargetIdForAction = null // No-op
+                                                                finalTargetIdForAction = null // No actual move
                                                             }
-                                                        } else {
+                                                        } else { // Dropping *after* target visually, means before the *next* item or at end
                                                             val targetItemIndexInLayers = layers.indexOfFirst { it.id == targetLayerOriginalId }
                                                             if (targetItemIndexInLayers == -1) {
-                                                                // Error case, target item not found
-                                                            } else {
-                                                                if (targetItemIndexInLayers == layers.size - 1) {
-                                                                    finalTargetIdForAction = -1 // Signal to drop at the end
-                                                                    if (layers.last().id == draggedLayerOriginalId) {
-                                                                        finalTargetIdForAction = null // No-op
-                                                                    }
-                                                                } else {
-                                                                    finalTargetIdForAction = layers[targetItemIndexInLayers + 1].id
-                                                                    if (layers[targetItemIndexInLayers + 1].id == draggedLayerOriginalId) {
-                                                                        finalTargetIdForAction = null // No-op
-                                                                    }
+                                                                // Error
+                                                            } else if (targetItemIndexInLayers == layers.size - 1) { // Target is the last layer
+                                                                finalTargetIdForAction = -1 // Signal to drop at the end
+                                                                // No-op check: if dragging to end and already last (and not itself)
+                                                                if (layers.last().id == draggedLayerOriginalId) {
+                                                                    finalTargetIdForAction = null
+                                                                }
+                                                            } else { // Target is not the last layer
+                                                                finalTargetIdForAction = layers[targetItemIndexInLayers + 1].id
+                                                                // No-op check: if dragging after target, and it's already after target
+                                                                if (layers[targetItemIndexInLayers + 1].id == draggedLayerOriginalId) {
+                                                                    finalTargetIdForAction = null
                                                                 }
                                                             }
                                                         }
 
+                                                        // Prevent reordering onto itself in a way that doesn't change order
                                                         if (draggedLayerOriginalId == finalTargetIdForAction) {
-                                                            finalTargetIdForAction = null // No-op
+                                                            finalTargetIdForAction = null
                                                         }
 
                                                         if (finalTargetIdForAction != null) {
@@ -417,38 +453,40 @@ fun HierarchyView(
                                             }
                                         }
 
+                                        // Reset drag state
                                         draggedItem = null
                                         dragDelta = Offset.Zero
-                                        dropTargetInfo = null
+                                        dropTargetInfo = null // Clear visual cue
                                     }
                                 )
                             }
                         }
                     }
-                    if (flatHierarchyList.size == 1 && layers.isEmpty() && expandedItemIds.contains(mapNodeId)) {
+                    if (flatHierarchyList.size == 1 && layers.isEmpty() && expandedItemIds.contains(mapNodeId)) { // Only map item exists
                         Box(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                "No layers yet. Right-click on 'Map' to add a layer.",
+                                "No layers yet. Right-click on '${mapName}' to add a layer.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                    } else if (flatHierarchyList.isEmpty()) {
+                    } else if (flatHierarchyList.isEmpty()) { // Should not happen if map is loaded
                         Box(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                "Map not loaded.",
+                                "Map not loaded or no items.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
 
+                    // Context Menu Logic
                     val currentContextMenuItemId = contextMenuState?.first
                     val selectedItemForMenu = currentContextMenuItemId?.let { itemId ->
                         flatHierarchyList.find { it.id == itemId }
@@ -456,6 +494,7 @@ fun HierarchyView(
 
                     if (selectedItemForMenu != null && contextMenuState != null) {
                         val (_, globalClickOffset) = contextMenuState!!
+                        // Convert global click offset to local offset relative to the Column
                         val relativeClickOffsetX = globalClickOffset.x - columnWindowOffset.x
                         val relativeClickOffsetY = globalClickOffset.y - columnWindowOffset.y
 
@@ -465,7 +504,7 @@ fun HierarchyView(
                         DropdownMenu(
                             expanded = true,
                             onDismissRequest = { contextMenuState = null },
-                            offset = DpOffset(offsetXInDp, offsetYInDp)
+                            offset = DpOffset(offsetXInDp, offsetYInDp) // Use calculated offset
                         ) {
                             when (selectedItemForMenu.itemType) {
                                 HierarchyItemType.MAP -> {
@@ -473,7 +512,7 @@ fun HierarchyView(
                                         text = { Text("Add New Layer") },
                                         onClick = {
                                             actions.onAddNewLayer()
-                                            contextMenuState = null
+                                            contextMenuState = null // Dismiss menu
                                         }
                                     )
                                 }
@@ -483,6 +522,7 @@ fun HierarchyView(
                                         DropdownMenuItem(
                                             text = { Text("Add Terrain to Layer") },
                                             onClick = {
+                                                // This action might need more parameters, like base TileSet ID
                                                 actions.onAddTerrainToLayer(layer.id)
                                                 contextMenuState = null
                                             }
@@ -498,9 +538,10 @@ fun HierarchyView(
                                 }
                                 HierarchyItemType.TERRAIN -> {
                                     val terrain = selectedItemForMenu.originalData as? Terrain
+                                    // Parent ID for a terrain item is "layer_{layerId}"
                                     val parentId = selectedItemForMenu.parentId
                                     if (terrain != null && parentId != null) {
-                                        val layerIdString = parentId.substringAfter("layer_").substringBefore("_terrain")
+                                        val layerIdString = parentId.substringAfter("layer_").substringBefore("_terrain") // Ensure this parsing is robust
                                         val layerIdFromParent = layerIdString.toIntOrNull()
                                         if (layerIdFromParent != null) {
                                             DropdownMenuItem(
@@ -513,43 +554,52 @@ fun HierarchyView(
                                         }
                                     }
                                 }
+                                HierarchyItemType.TILESET -> {
+                                    // Context menu actions for TileSets can be added here
+                                    // e.g., "Edit TileSet", "Remove TileSet"
+                                }
                             }
                         }
                     }
-                } else {
-                    Spacer(Modifier.weight(1f))
+                } else { // If not expanded (panel is collapsed)
+                    Spacer(Modifier.weight(1f)) // Take up remaining space
                 }
             }
 
+            // Dragged Item Overlay (Ghost Item)
             draggedItem?.let { item ->
-                val contentColumnTopPaddingPx = with(density) { 8.dp.toPx() }
-                val spacerBelowHeaderPx = with(density) { 8.dp.toPx() }
+                // Calculate offset for the ghost item
+                // This needs to be relative to the LazyColumn's parent Box
+                val contentColumnTopPaddingPx = with(density) { 8.dp.toPx() } // Padding of the Column
+                val spacerBelowHeaderPx = with(density) { 8.dp.toPx() } // Spacer below header
+                // headerRowHeightPx is already in Px
+
                 val fixedOffsetY = contentColumnTopPaddingPx + headerRowHeightPx + spacerBelowHeaderPx
 
                 Box(
                     modifier = Modifier
-                        .offset {
+                        .offset { // Offset from the parent Box of the Column
                             IntOffset(
-                                x = 0,
+                                x = 0, // X offset can be fixed or based on initial grab
                                 y = (fixedOffsetY + initialDraggedItemRenderTopY + dragDelta.y - grabPointInDraggedItem.y).roundToInt()
                             )
                         }
-                        .zIndex(1f)
-                        .graphicsLayer(
-                            alpha = 0.75f,
+                        .zIndex(1f) // Ensure it's drawn on top
+                        .graphicsLayer( // Optional: for effects like alpha, shadow
+                            alpha = 0.75f, // Make it semi-transparent
                             shadowElevation = with(density) { 4.dp.toPx() }
                         )
-                        .width(currentWidth - 8.dp)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .width(currentWidth - 8.dp) // Match the width of items
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh) // Distinct background
                 ) {
-                    LayerItem(
-                        hierarchyListItem = item.copy(isSelected = true),
-                        draggedItem = item,
-                        onItemClick = {},
+                    LayerItem( // Recompose the item being dragged
+                        hierarchyListItem = item.copy(isSelected = true), // Visually mark as selected/active
+                        draggedItem = item, // Pass itself to avoid re-triggering drag on the ghost
+                        onItemClick = {}, // No action on click for ghost
                         onToggleItemExpansion = {},
                         onVisibilityToggle = {},
                         onContextMenuRequested = { },
-                        onDragStart = { _, _ -> },
+                        onDragStart = { _, _ -> }, // No further drag ops on ghost
                         onDrag = { _, _ -> },
                         onDragEnd = {}
                     )
@@ -557,19 +607,20 @@ fun HierarchyView(
             }
         }
 
+        // Resizer Handle
         Box(
             modifier = Modifier
                 .fillMaxHeight()
                 .width(8.dp)
-                .background(MaterialTheme.colorScheme.primaryContainer)
-                .pointerInput(Unit) {
+                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)) // Make it a bit subtle
+                .pointerInput(Unit) { // Use Unit as key if no specific state needed for this input
                     detectDragGestures { change, gestureDragAmount ->
-                        change.consume()
-                        val delta = gestureDragAmount.x.toDp()
+                        change.consume() // Consume the drag event
+                        val delta = gestureDragAmount.x.toDp() // Convert pixel drag to Dp
                         currentOnResize(delta)
                     }
                 }
-        ) { }
+        ) { /* Empty content, just for hit testing and background */ }
     }
 }
 
@@ -579,101 +630,108 @@ fun HierarchyView(
 @Composable
 private fun LayerItem(
     hierarchyListItem: HierarchyListItem,
-    draggedItem: HierarchyListItem?,
+    draggedItem: HierarchyListItem?, // To know if this specific item is the one being globally dragged
     onItemClick: () -> Unit,
     onToggleItemExpansion: (itemId: String) -> Unit,
     onVisibilityToggle: () -> Unit,
-    onContextMenuRequested: (offset: Offset) -> Unit,
+    onContextMenuRequested: (offset: Offset) -> Unit, // Global offset for menu positioning
     modifier: Modifier = Modifier,
-    onDragStart: (item: HierarchyListItem, grabOffset: Offset) -> Unit = { _, _ -> },
+    onDragStart: (item: HierarchyListItem, grabOffset: Offset) -> Unit = { _, _ -> }, // Offset within the item where drag started
     onDrag: (change: androidx.compose.ui.input.pointer.PointerInputChange, dragAmount: Offset) -> Unit = { _, _ -> },
     onDragEnd: () -> Unit = {}
 ) {
     val density = LocalDensity.current
-    val indentationSize = 16.dp
+    val indentationSize = 16.dp // Standard indentation per level
     val lineThickness = 1.dp
     val lineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-    var itemWindowOffset by remember { mutableStateOf(Offset.Zero) }
+    var itemWindowOffset by remember { mutableStateOf(Offset.Zero) } // Store window offset for context menu
 
+    // Remember updated lambdas to avoid issues with stale closures in pointerInput
     val currentOnDragStart by rememberUpdatedState(onDragStart)
     val currentOnDrag by rememberUpdatedState(onDrag)
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
 
+    // Drag gesture modifier - only applicable if the item type is draggable (e.g., LAYER)
     val dragModifierApplicable = hierarchyListItem.itemType == HierarchyItemType.LAYER
     val dragModifierContent = if (dragModifierApplicable) {
-        Modifier.pointerInput(hierarchyListItem.id) {
+        Modifier.pointerInput(hierarchyListItem.id) { // Keyed by ID to re-apply if item changes
             detectDragGestures(
-                onDragStart = { localOffset ->
+                onDragStart = { localOffset -> // localOffset is where the drag started *within this item*
                     currentOnDragStart(hierarchyListItem, localOffset)
                 },
                 onDragEnd = {
                     currentOnDragEnd()
                 },
-                onDragCancel = {
+                onDragCancel = { // Also treat cancel as drag end for cleanup
                     currentOnDragEnd()
                 },
                 onDrag = { change, gestureDragAmount ->
-                    change.consume()
+                    change.consume() // Consume the change to prevent parent gestures
                     currentOnDrag(change, gestureDragAmount)
                 }
             )
         }
     } else {
-        Modifier
+        Modifier // No drag gesture if not applicable
     }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min)
+            .height(IntrinsicSize.Min) // Ensure Row height wraps content, important for Canvas lines
             .background(
                 if (hierarchyListItem.isSelected && draggedItem?.id != hierarchyListItem.id) MaterialTheme.colorScheme.primaryContainer
-                else Color.Transparent
+                else Color.Transparent // Highlight if selected and not being dragged (ghost is separate)
             )
-            .then(dragModifierContent)
-            .onGloballyPositioned { coordinates ->
+            .then(dragModifierContent) // Apply drag gestures
+            .onGloballyPositioned { coordinates -> // Get global position for context menu
                 itemWindowOffset = coordinates.positionInWindow()
             }
-            .pointerInput(hierarchyListItem.id, onItemClick, onContextMenuRequested, itemWindowOffset, draggedItem?.id) {
+            .pointerInput(hierarchyListItem.id, onItemClick, onContextMenuRequested, itemWindowOffset, draggedItem?.id) { // Key for taps
                 detectTapGestures(
                     onTap = {
+                        // Only process tap if not currently dragging this item (to avoid conflict with drag start)
                         if (draggedItem?.id != hierarchyListItem.id || !dragModifierApplicable) {
                             onItemClick()
                         }
                     },
-                    onLongPress = { localPressOffset ->
+                    onLongPress = { localPressOffset -> // For touch devices
                         val globalPressOffset = itemWindowOffset + localPressOffset
+                        // Long press for context menu, especially on non-desktop or if item type isn't draggable (like Map)
                         if (getCurrentPlatform() != Platform.Desktop || hierarchyListItem.itemType != HierarchyItemType.LAYER) {
                             onContextMenuRequested(globalPressOffset)
                         }
                     },
                 )
             }
-            .pointerInput(hierarchyListItem.id, onContextMenuRequested, itemWindowOffset) {
-                if (getCurrentPlatform() == Platform.Desktop) {
+            // Secondary click (Right-click) for Desktop
+            .pointerInput(hierarchyListItem.id, onContextMenuRequested, itemWindowOffset) { // Separate key for right-click
+                if (getCurrentPlatform() == Platform.Desktop) { // Only for desktop
                     awaitPointerEventScope {
-                        while (true) {
+                        while (true) { // Listen for events indefinitely
                             val event = awaitPointerEvent(pass = PointerEventPass.Main)
                             val downChange = event.changes.firstOrNull { it.pressed && !it.previousPressed }
 
                             if (downChange != null &&
                                 event.type == PointerEventType.Press &&
-                                event.buttons.isSecondaryPressed
+                                event.buttons.isSecondaryPressed // Check for right-click
                             ) {
-                                val localPressOffset = downChange.position
+                                val localPressOffset = downChange.position // Position within the item
                                 val globalPressOffset = itemWindowOffset + localPressOffset
                                 onContextMenuRequested(globalPressOffset)
-                                downChange.consume()
+                                downChange.consume() // Consume the event
+
+                                // Keep consuming subsequent events for this pointer until it's released
                                 var pointerStillDown = true
                                 while (pointerStillDown) {
                                     val subsequentEvent = awaitPointerEvent(PointerEventPass.Main)
                                     val changeForThisPointer = subsequentEvent.changes.find { it.id == downChange.id }
                                     if (changeForThisPointer != null) {
-                                        changeForThisPointer.consume()
-                                        if (!changeForThisPointer.pressed) {
+                                        changeForThisPointer.consume() // Consume move/up events
+                                        if (!changeForThisPointer.pressed) { // Pointer released
                                             pointerStillDown = false
                                         }
-                                    } else {
+                                    } else { // Pointer ID not found, likely an issue or different event type
                                         pointerStillDown = false
                                     }
                                 }
@@ -682,48 +740,53 @@ private fun LayerItem(
                     }
                 }
             }
-            .padding(vertical = 4.dp),
+            .padding(vertical = 4.dp), // Padding for the item content
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // Drag Handle (for Layers)
         if (hierarchyListItem.itemType == HierarchyItemType.LAYER) {
             Icon(
                 imageVector = Icons.Filled.DragHandle,
                 contentDescription = "Drag to reorder ${hierarchyListItem.name}",
-                modifier = Modifier.size(24.dp).padding(end = 4.dp),
+                modifier = Modifier.size(24.dp).padding(end = 4.dp), // Standard icon size
                 tint = if (hierarchyListItem.isSelected && draggedItem?.id != hierarchyListItem.id) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             )
         } else {
+            // Spacer to align items that don't have a drag handle
             Spacer(Modifier.width(24.dp + 4.dp))
         }
 
+        // Indentation Lines
         if (hierarchyListItem.indentLevel > 0) {
             Canvas(
                 modifier = Modifier
-                    .fillMaxHeight()
+                    .fillMaxHeight() // Span the full height of the Row
                     .width(with(density) { indentationSize * hierarchyListItem.indentLevel })
             ) {
-                val itemHeight = size.height
+                val itemHeightPx = size.height
                 val lineThicknessPx = with(density) { lineThickness.toPx() }
                 val halfLineThicknessPx = lineThicknessPx / 2f
                 val indentSizePx = with(density) { indentationSize.toPx() }
 
-
+                // Draw parent connection lines (vertical stems for outer indent levels)
                 hierarchyListItem.parentLineStates.forEachIndexed { index, lineState ->
                     if (lineState == ParentLineState.CONTINUOUS) {
-                        val xOffset = (index * indentSizePx) + (indentSizePx / 2f) - halfLineThicknessPx
+                        val xOffset = (index * indentSizePx) + (indentSizePx / 2f) // Centered in its indent slot
                         drawLine(
                             color = lineColor,
-                            start = Offset(xOffset, 0f),
-                            end = Offset(xOffset, itemHeight),
+                            start = Offset(xOffset - halfLineThicknessPx, 0f),
+                            end = Offset(xOffset - halfLineThicknessPx, itemHeightPx),
                             strokeWidth = lineThicknessPx
                         )
                     }
                 }
 
-                val currentLevelXBase = ((hierarchyListItem.indentLevel - 1) * indentSizePx) + (indentSizePx / 2f)
-                val horizontalLineEndX = currentLevelXBase + (indentSizePx / 2f)
-                val lineY = itemHeight / 2f
+                // Draw the "L" shape connector for the current item's indent level
+                val currentLevelXBase = ((hierarchyListItem.indentLevel - 1) * indentSizePx) + (indentSizePx / 2f) // Center of the parent's indent slot
+                val horizontalLineEndX = currentLevelXBase + (indentSizePx / 2f) // Extends to center of current item's indent slot start
+                val lineY = itemHeightPx / 2f // Vertical center of the item
 
+                // Horizontal part of the "L"
                 drawLine(
                     color = lineColor,
                     start = Offset(currentLevelXBase - halfLineThicknessPx, lineY),
@@ -731,34 +794,38 @@ private fun LayerItem(
                     strokeWidth = lineThicknessPx
                 )
 
-                if (hierarchyListItem.isLastChild) {
+                // Vertical part of the "L"
+                if (hierarchyListItem.isLastChild) { // If last child, line only goes up to the middle
                     drawLine(
                         color = lineColor,
                         start = Offset(currentLevelXBase - halfLineThicknessPx, 0f),
-                        end = Offset(currentLevelXBase - halfLineThicknessPx, lineY + (lineThicknessPx / 2)),
+                        end = Offset(currentLevelXBase - halfLineThicknessPx, lineY + (lineThicknessPx / 2)), // Connect smoothly
                         strokeWidth = lineThicknessPx
                     )
-                } else {
+                } else { // Not the last child, line goes all the way down
                     drawLine(
                         color = lineColor,
                         start = Offset(currentLevelXBase - halfLineThicknessPx, 0f),
-                        end = Offset(currentLevelXBase - halfLineThicknessPx, itemHeight),
+                        end = Offset(currentLevelXBase - halfLineThicknessPx, itemHeightPx),
                         strokeWidth = lineThicknessPx
                     )
                 }
             }
         } else {
-            // Spacer covered by drag handle spacer logic for alignment
+            // No indentation needed for root items (covered by drag handle spacer)
         }
 
 
-        val canExpand = (hierarchyListItem.itemType == HierarchyItemType.LAYER && (hierarchyListItem.originalData as? MapLayer)?.terrains?.isNotEmpty() == true) ||
-                hierarchyListItem.itemType == HierarchyItemType.MAP
+        // Expansion Arrow (for items that can expand, e.g., Map, or Layer with children)
+        // --- MODIFICATION for canExpand for Layer ---
+        val canExpand = hierarchyListItem.itemType == HierarchyItemType.MAP ||
+                (hierarchyListItem.itemType == HierarchyItemType.LAYER && (hierarchyListItem.originalData as? MapLayer)?.terrainIds?.isNotEmpty() == true)
+
 
         if (canExpand) {
             IconButton(
                 onClick = { onToggleItemExpansion(hierarchyListItem.id) },
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(24.dp) // Standard icon button size
             ) {
                 Icon(
                     imageVector = if (hierarchyListItem.isExpanded) Icons.Filled.ArrowDropDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -767,9 +834,11 @@ private fun LayerItem(
                 )
             }
         } else {
+            // Spacer to align with items that have an expansion arrow
             Spacer(Modifier.width(24.dp))
         }
 
+        // Visibility Toggle (for items that support it, e.g., Layer)
         if (hierarchyListItem.isVisibilityToggleable) {
             IconButton(
                 onClick = onVisibilityToggle,
@@ -781,44 +850,51 @@ private fun LayerItem(
                     tint = if (hierarchyListItem.isSelected && draggedItem?.id != hierarchyListItem.id) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                 )
             }
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(4.dp)) // Small spacer after visibility icon
         } else {
+            // If not visibility toggleable, add spacer to maintain alignment
+            // but only if it's not a MAP or LAYER (which have other icons or expanders)
+            // This logic might need refinement based on exact icon combinations
             if (hierarchyListItem.itemType != HierarchyItemType.MAP && hierarchyListItem.itemType != HierarchyItemType.LAYER) {
-                Spacer(Modifier.width(24.dp + 4.dp))
+                Spacer(Modifier.width(24.dp + 4.dp)) // Full space of icon + spacer
             } else if (hierarchyListItem.itemType == HierarchyItemType.LAYER && !canExpand) {
+                // Layer without expander but also no visibility toggle (unlikely scenario but cover)
                 Spacer(Modifier.width(4.dp))
             } else {
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(4.dp)) // Minimal spacer if other icons are present
             }
         }
 
+        // Item Name
         Text(
             text = hierarchyListItem.name,
             style = MaterialTheme.typography.bodyMedium,
             color = if (hierarchyListItem.isSelected && draggedItem?.id != hierarchyListItem.id) MaterialTheme.colorScheme.onPrimaryContainer
             else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f).padding(end = 8.dp)
+            modifier = Modifier.weight(1f).padding(end = 8.dp) // Take remaining space, add padding at end
         )
     }
 }
 
 
 enum class ParentLineState {
-    CONTINUOUS,
-    NONE
+    CONTINUOUS, // Parent has more children after this branch
+    NONE        // Parent has no more children after this branch, or this is the root
 }
 
+// Data class for items in the flattened hierarchy list
 data class HierarchyListItem(
-    val id: String,
-    val parentId: String?,
+    val id: String,                 // Unique ID for this item in the list (e.g., "map_root", "layer_1", "layer_1_terrain_5")
+    val parentId: String?,          // ID of the parent item
     val itemType: HierarchyItemType,
     val name: String,
     val indentLevel: Int,
-    val originalData: Any,
-    val isVisibleActual: Boolean = true,
+    val originalData: Any,          // The actual MapLayer, Terrain, etc.
+    val isVisibleActual: Boolean = true, // Actual visibility state
     val isVisibilityToggleable: Boolean = false,
     val isSelected: Boolean = false,
-    var isExpanded: Boolean = true,
-    val isLastChild: Boolean = false,
-    val parentLineStates: List<ParentLineState> = emptyList()
+    var isExpanded: Boolean = true, // Whether this item is currently expanded to show children
+    var isLastChild: Boolean = false, // True if this is the last child of its parent (for drawing tree lines)
+    val parentLineStates: List<ParentLineState> = emptyList() // States of parent lines for drawing indent guides
 )
+

@@ -55,8 +55,8 @@ class TileMapEditorViewModel : PlatformViewModel() {
     private val paletteViewModel = PaletteViewModel()
     private val terrainViewModel = TerrainViewModel()
     private val hierarchyViewModel = HierarchyViewModel()
-    //TODO: private val propertiesViewModel = PropertiesViewModel()
-    //TODO: private val canvasViewModel = CanvasViewModel()
+    private val propertiesViewModel = PropertiesViewModel()
+    private val canvasViewModel = CanvasViewModel()
     
 
     init {
@@ -90,11 +90,17 @@ class TileMapEditorViewModel : PlatformViewModel() {
         }
     }
 
+// In TileMapEditorViewModel.kt
+
     fun onCanvasReady(canvasActualSize: IntSize) {
+        // The responsibility of CanvasViewModel.onCanvasReady is primarily to acknowledge.
+        // Map creation if null is still managed by EditorViewModel.
+        // canvasViewModel.onCanvasReady(canvasActualSize, _uiState.value.tileMap) // Call if it had significant logic
+
         _uiState.update { it.copy(editorCanvasActualSize = canvasActualSize) }
         val currentMap = _uiState.value.tileMap
         if (currentMap == null) {
-            createNewTileMap()
+            createNewTileMap() // This responsibility remains here for now
         }
     }
 
@@ -105,114 +111,62 @@ class TileMapEditorViewModel : PlatformViewModel() {
     fun paintTile(layerIdFromCanvas: Int, xInLayerGrid: Int, yInLayerGrid: Int) {
         val currentState = _uiState.value
         val currentMap = currentState.tileMap ?: return
-        val activeLayerIdFromMap = currentMap.activeLayerId
 
-        if (currentState.isTerrainEditorFocused && currentState.currentTerrain != null) {
-            _uiState.update { it.copy(paletteError = "Painting with tiles disabled while Terrain Editor is active.") }
-            return
-        }
+        // Active layer ID for painting is typically the map's active layer,
+        // but eyedropper might pick from any layer.
+        // The CanvasViewModel's paintTile will handle this distinction.
+        val activeLayerIdForPainting = currentMap.activeLayerId
 
-        if (activeLayerIdFromMap == null || layerIdFromCanvas != activeLayerIdFromMap) {
-            if (currentState.currentTool != EditorTool.EYEDROPPER) {
-                return
-            }
-        }
+        val result = canvasViewModel.paintTile(
+            tileMap = currentMap,
+            activeLayerIdFromMap = activeLayerIdForPainting,
+            layerIdFromCanvas = layerIdFromCanvas, // Specifically for eyedropper context
+            xInLayerGrid = xInLayerGrid,
+            yInLayerGrid = yInLayerGrid,
+            currentTool = currentState.currentTool,
+            currentBrushId = currentState.currentBrushId,
+            isTerrainEditorFocused = currentState.isTerrainEditorFocused,
+            currentTerrain = currentState.currentTerrain // For future terrain painting logic
+        )
 
-        val activeLayer = currentMap.getLayerById(activeLayerIdFromMap ?: layerIdFromCanvas) ?: return
+        result.updatedTileMap?.let { updatedMap ->
+            _uiState.update {
+                var newUiState = it.copy(tileMap = updatedMap)
+                if (result.error != null) {
+                    newUiState = newUiState.copy(paletteError = result.error)
+                }
 
-        if (!activeLayer.isVisible && currentState.currentTool != EditorTool.EYEDROPPER) {
-            return
-        }
-        if (currentState.currentTool == EditorTool.EYEDROPPER && !activeLayer.isVisible) {
-            return
-        }
-
-        when (currentState.currentTool) {
-            EditorTool.PENCIL -> {
-                val brushTgId = currentState.currentBrushId
-                if (brushTgId != TileMap.Companion.EMPTY_TILE_ID) {
-                    val updatedMap = currentMap.withTileAt(activeLayer.id, xInLayerGrid, yInLayerGrid, brushTgId)
-                    if (updatedMap !== currentMap) {
-                        _uiState.update { it.copy(tileMap = updatedMap) }
+                // Handle eyedropper results
+                if (currentState.currentTool == EditorTool.EYEDROPPER) {
+                    if (result.newBrushIdForEyedropper != null && result.newTileSetForEyedropper != null) {
+                        // Eyedropper successfully picked a tile
+                        val paletteResult = paletteViewModel.handlePaletteTileSelected(
+                            result.newBrushIdForEyedropper,
+                            updatedMap // Use the potentially updated map
+                        )
+                        newUiState = newUiState.copy(
+                            currentBrushId = paletteResult.newBrushId,
+                            currentTileSet = paletteResult.selectedTileSet ?: newUiState.currentTileSet,
+                            currentTerrain = if (paletteResult.selectedTileSet != null) null else newUiState.currentTerrain,
+                            currentEditorSelection = paletteResult.selectedTileSet?.let { ts -> TileSetSelected(ts) } ?: newUiState.currentEditorSelection,
+                            currentTool = EditorTool.PENCIL, // Switch to pencil after eyedropper
+                            paletteError = paletteResult.error ?: result.error, // Prioritize palette error
+                            isRequestingNewTileSetLoad = false,
+                            isTerrainEditorFocused = false // Focus palette after eyedropper
+                        )
+                    } else if (result.error != null) {
+                        // Eyedropper had an error from CanvasViewModel
+                        newUiState = newUiState.copy(paletteError = result.error)
                     }
                 }
+                newUiState
             }
-            EditorTool.ERASER -> {
-                val updatedMap = currentMap.withTileAt(activeLayer.id, xInLayerGrid, yInLayerGrid, TileMap.Companion.EMPTY_TILE_ID)
-                if (updatedMap !== currentMap) {
-                    _uiState.update { it.copy(tileMap = updatedMap) }
-                }
-            }
-            EditorTool.EYEDROPPER -> {
-                val layerToPickFrom = currentMap.getLayerById(layerIdFromCanvas)
-                if (layerToPickFrom == null || !layerToPickFrom.isVisible) return
+        } ?: if (result.error != null) {
+            // If updatedTileMap is null but there's an error (e.g., trying to paint on invisible layer)
+            _uiState.update { it.copy(paletteError = result.error) }
+        } else {
 
-                val clickedTgId = layerToPickFrom.getTileId(xInLayerGrid, yInLayerGrid)
-
-                if (clickedTgId != TileMap.Companion.EMPTY_TILE_ID) {
-                    val result = paletteViewModel.handlePaletteTileSelected(clickedTgId, currentMap)
-                    if (result.error == null && result.selectedTileSet != null) {
-                         _uiState.update {
-                            it.copy(
-                                currentBrushId = result.newBrushId,
-                                currentTileSet = result.selectedTileSet,
-                                currentTerrain = null, 
-                                currentEditorSelection = TileSetSelected(result.selectedTileSet),
-                                currentTool = EditorTool.PENCIL, // Switch to pencil after eyedropper
-                                paletteError = null,
-                                isRequestingNewTileSetLoad = false,
-                                isTerrainEditorFocused = false
-                            )
-                        }
-                    } else {
-                         _uiState.update { it.copy(paletteError = result.error ?: "Eyedropper: TileSet not found for tile $clickedTgId.") }
-                    }
-                }
-            }
-            EditorTool.BUCKET -> {
-                val brushTgId = currentState.currentBrushId
-                val targetTileIdOnLayer = activeLayer.getTileId(xInLayerGrid, yInLayerGrid)
-
-                if (brushTgId == TileMap.Companion.EMPTY_TILE_ID || targetTileIdOnLayer == brushTgId) return
-
-                val queue = ArrayDeque<Pair<Int, Int>>()
-                val visited = mutableSetOf<Pair<Int, Int>>()
-                val changes = mutableListOf<Triple<Int, Int, Int>>()
-
-                queue.add(Pair(xInLayerGrid, yInLayerGrid))
-                visited.add(Pair(xInLayerGrid, yInLayerGrid))
-
-                while (queue.isNotEmpty()) {
-                    val (cx, cy) = queue.removeFirst()
-                    if (currentMap.getLayerById(activeLayer.id)?.getTileId(cx, cy) == targetTileIdOnLayer) {
-                        changes.add(Triple(cx, cy, brushTgId))
-                        getNeighbors(cx, cy, activeLayer.layerGridWidth, activeLayer.layerGridHeight, activeLayer.tileShape)
-                            .filterNot { visited.contains(it) }
-                            .forEach { neighbor ->
-                                if (currentMap.getLayerById(activeLayer.id)?.getTileId(neighbor.first, neighbor.second) == targetTileIdOnLayer) {
-                                    visited.add(neighbor)
-                                    queue.add(neighbor)
-                                }
-                            }
-                    }
-                }
-                if (changes.isNotEmpty()) {
-                    val updatedMap = currentMap.withTilesAt(activeLayer.id, changes)
-                    _uiState.update { it.copy(tileMap = updatedMap) }
-                }
-            }
         }
-    }
-
-    private fun getNeighbors(x: Int, y: Int, gridWidth: Int, gridHeight: Int, shape: TileShape): List<Pair<Int, Int>> {
-        val neighbors = mutableListOf<Pair<Int, Int>>()
-        if (shape == TileShape.SQUARE || shape == TileShape.RECTANGLE) {
-            if (x > 0) neighbors.add(Pair(x - 1, y))
-            if (x < gridWidth - 1) neighbors.add(Pair(x + 1, y))
-            if (y > 0) neighbors.add(Pair(x, y - 1))
-            if (y < gridHeight - 1) neighbors.add(Pair(x, y + 1))
-        }
-        return neighbors
     }
 
     fun selectPaletteTile(globalTileId: Int) {
@@ -331,163 +285,36 @@ class TileMapEditorViewModel : PlatformViewModel() {
     }
 
     fun updateProperty(action: PropertyUpdateAction) {
-        _uiState.update { currentState ->
-            val currentMap = currentState.tileMap ?: return@update currentState
-            var updatedMap = currentMap
-            var updatedSelection = currentState.currentEditorSelection
-            var updatedActiveHierarchyItemId = currentState.activeHierarchyItemId
-            var updatedCurrentTileSet = currentState.currentTileSet
-            var updatedCurrentTerrain = currentState.currentTerrain
-            var updatedIsTerrainEditorFocused = currentState.isTerrainEditorFocused
+        val currentState = _uiState.value
+        val currentMap = currentState.tileMap ?: return
 
-            when (action) {
-                is PropertyUpdateAction.UpdateLayerName -> {
-                    updatedMap = currentMap.withUpdatedLayerProperties(action.layerId, newName = action.newName)
-                    val updatedLayer = updatedMap.getLayerById(action.layerId)
-                    if (updatedLayer != null) {
-                        updatedSelection = LayerSelected(
-                            LayerProperties(
-                                name = updatedLayer.name,
-                                isVisible = updatedLayer.isVisible,
-                                layerId = updatedLayer.id
-                            )
-                        )
-                    } else { 
-                        updatedSelection = MapSelected(updatedMap)
-                        updatedActiveHierarchyItemId = "map_root"
-                    }
+        val result = propertiesViewModel.handlePropertyUpdate(
+            currentMap = currentMap,
+            action = action,
+            currentEditorSelection = currentState.currentEditorSelection,
+            currentActiveHierarchyItemId = currentState.activeHierarchyItemId,
+            currentTileSetForState = currentState.currentTileSet,
+            currentTerrainForState = currentState.currentTerrain
+        )
+
+        _uiState.update {
+            it.copy(
+                tileMap = result.updatedTileMap,
+                currentEditorSelection = result.updatedEditorSelection ?: it.currentEditorSelection,
+                activeHierarchyItemId = result.updatedActiveHierarchyItemId ?: it.activeHierarchyItemId,
+                currentTileSet = result.updatedCurrentTileSet ?: it.currentTileSet,
+                currentTerrain = result.updatedCurrentTerrain ?: it.currentTerrain,
+                newTileSetAssumedWidth = result.newTileSetAssumedWidth ?: it.newTileSetAssumedWidth,
+                newTileSetAssumedHeight = result.newTileSetAssumedHeight ?: it.newTileSetAssumedHeight,
+                isTerrainEditorFocused = when (action) {
+                    is PropertyUpdateAction.UpdateTileSetName, is PropertyUpdateAction.UpdateTileSetDimensions -> false
+                    is PropertyUpdateAction.UpdateTerrainName -> true
+                    else -> it.isTerrainEditorFocused // Default to no change
                 }
-                is PropertyUpdateAction.UpdateLayerVisibility -> {
-                    updatedMap = currentMap.withUpdatedLayerProperties(action.layerId, newIsVisible = action.isVisible)
-                    val updatedLayer = updatedMap.getLayerById(action.layerId)
-                    if (updatedLayer != null) {
-                        updatedSelection = LayerSelected(
-                            LayerProperties(
-                                name = updatedLayer.name,
-                                isVisible = updatedLayer.isVisible,
-                                layerId = updatedLayer.id
-                            )
-                        )
-                    } else {
-                        updatedSelection = MapSelected(updatedMap)
-                        updatedActiveHierarchyItemId = "map_root"
-                    }
-                }
-                is PropertyUpdateAction.UpdateTileSetName -> {
-                    val tileSet = currentMap.findTileSet(action.tileSetId) ?: return@update currentState
-                    val updatedTileSet = tileSet.copy(name = action.newName)
-                    updatedMap = currentMap.withTileSet(updatedTileSet)
-                    updatedSelection = TileSetSelected(updatedTileSet)
-                    if (updatedCurrentTileSet?.id == action.tileSetId) {
-                        updatedCurrentTileSet = updatedTileSet
-                    }
-                     // If properties of the current tileset are changed, ensure palette is focused
-                    if (updatedCurrentTileSet?.id == action.tileSetId || (updatedSelection as? TileSetSelected)?.tileset?.id == action.tileSetId) {
-                        updatedIsTerrainEditorFocused = false
-                    }
-                }
-                 is PropertyUpdateAction.UpdateTerrainName -> {
-                    val terrain = currentMap.terrains[action.terrainId] ?: return@update currentState
-                    val updatedTerrain = terrain.copy(name = action.newName)
-                    updatedMap = currentMap.withTerrain(updatedTerrain) 
-                    if (updatedCurrentTerrain?.id == action.terrainId) {
-                        updatedCurrentTerrain = updatedTerrain
-                    }
-                    // If properties of current terrain are changed, ensure terrain editor is focused
-                    if (updatedCurrentTerrain?.id == action.terrainId || (updatedSelection as? TerrainSelected)?.terrainId == action.terrainId) {
-                         updatedIsTerrainEditorFocused = true
-                    }
-                }
-                is PropertyUpdateAction.UpdateDefaultNewTileSetDimensions -> {
-                    return@update currentState.copy(
-                        newTileSetAssumedWidth = action.newDefaultWidth,
-                        newTileSetAssumedHeight = action.newDefaultHeight
-                    )
-                }
-                is PropertyUpdateAction.UpdateDefaultNewLayerGridDimensions -> {
-                    updatedMap = updatedMap.copy( 
-                        defaultNewLayerGridWidth = action.newDefaultGridWidth,
-                        defaultNewLayerGridHeight = action.newDefaultGridHeight
-                    )
-                     updatedSelection = MapSelected(updatedMap) // Properties affect the map
-                }
-                is PropertyUpdateAction.UpdateLayerTilePixelSize -> {
-                    updatedMap = currentMap.withUpdatedLayerProperties(
-                        layerId = action.layerId,
-                        newTilePixelWidth = action.newTileWidthPx,
-                        newTilePixelHeight = action.newTileHeightPx,
-                        newTileShape = action.intendedShape
-                    )
-                    val updatedLayer = updatedMap.getLayerById(action.layerId)
-                    if (updatedLayer != null) {
-                        updatedSelection = LayerSelected(
-                            LayerProperties(
-                                name = updatedLayer.name,
-                                isVisible = updatedLayer.isVisible,
-                                layerId = updatedLayer.id
-                            )
-                        )
-                    } else {
-                        updatedSelection = MapSelected(updatedMap)
-                        updatedActiveHierarchyItemId = "map_root"
-                    }
-                }
-                is PropertyUpdateAction.UpdateLayerGridSize -> {
-                    updatedMap = currentMap.withUpdatedLayerProperties(
-                        layerId = action.layerId,
-                        newLayerGridWidth = action.newGridWidth,
-                        newLayerGridHeight = action.newGridHeight
-                    )
-                    val updatedLayer = updatedMap.getLayerById(action.layerId)
-                    if (updatedLayer != null) {
-                        updatedSelection = LayerSelected(
-                            LayerProperties(
-                                name = updatedLayer.name,
-                                isVisible = updatedLayer.isVisible,
-                                layerId = updatedLayer.id
-                            )
-                        )
-                    } else {
-                        updatedSelection = MapSelected(updatedMap)
-                        updatedActiveHierarchyItemId = "map_root"
-                    }
-                }
-                is PropertyUpdateAction.UpdateTileSetDimensions -> {
-                    val tileSet = currentMap.findTileSet(action.tileSetId) ?: return@update currentState
-                    val newTileSize = IntSize(width = action.newTileWidth, height = action.newTileHeight)
-                    val newColumns = if (tileSet.sourceImage != null && action.newTileWidth > 0) {
-                        tileSet.sourceImage.width / action.newTileWidth
-                    } else tileSet.columns
-                    val newRows = if (tileSet.sourceImage != null && action.newTileHeight > 0) {
-                        tileSet.sourceImage.height / action.newTileHeight
-                    } else tileSet.rows
-                    
-                    val updatedTileSetMeta = tileSet.copy(
-                        tileSize = newTileSize,
-                        tileShape = action.newShape,
-                        columns = newColumns,
-                        rows = newRows
-                    )
-                    updatedMap = currentMap.withTileSet(updatedTileSetMeta)
-                    updatedSelection = TileSetSelected(updatedTileSetMeta)
-                    if (updatedCurrentTileSet?.id == action.tileSetId) {
-                        updatedCurrentTileSet = updatedTileSetMeta
-                    }
-                    if (updatedCurrentTileSet?.id == action.tileSetId || (updatedSelection as? TileSetSelected)?.tileset?.id == action.tileSetId) {
-                        updatedIsTerrainEditorFocused = false
-                    }
-                }
-            }
-            currentState.copy(
-                tileMap = updatedMap,
-                currentEditorSelection = updatedSelection,
-                activeHierarchyItemId = updatedActiveHierarchyItemId,
-                currentTileSet = updatedCurrentTileSet,
-                currentTerrain = updatedCurrentTerrain,
-                isTerrainEditorFocused = updatedIsTerrainEditorFocused
             )
         }
     }
+
 
     fun addNewLayer(name: String = "New Layer") {
         _uiState.update { currentState ->
@@ -984,10 +811,6 @@ class TileMapEditorViewModel : PlatformViewModel() {
             var newCurrentBrushId = currentState.currentBrushId
 
             if (newFocusState) { // Switching TO Terrain Editor
-                // If no currentTerrain is selected, or if it's not on the active layer, try to find one.
-                // For now, let's assume if currentTerrain is null, the editor will show a "select terrain" message.
-                // If currentTerrain is not null, it's already the one to focus on.
-                // No change to currentTileSet/currentBrushId, they are just not active for painting.
             } else { // Switching TO Palette
                 // If no tileset is active, select the first one if available
                 if (newCurrentTileSet == null && currentState.tileMap != null && currentState.tileMap.tileSets.isNotEmpty()) {

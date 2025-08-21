@@ -1,6 +1,8 @@
 package org.menagerie.tilemap.view
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -9,6 +11,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Landscape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,12 +27,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.menagerie.tilemap.model.Platform
-import org.menagerie.tilemap.model.TileMapEditorViewModel
+import org.menagerie.tilemap.model.viewModel.TileMapEditorViewModel
 import org.menagerie.tilemap.model.getCurrentPlatform
 import org.menagerie.tilemap.view.toolbarViews.EditorActionToolbar
 import org.menagerie.tilemap.view.toolbarViews.PropertiesToolbar
 import org.menagerie.tilemap.view.toolbarViews.PropertiesToolbarActions
 import org.menagerie.tilemap.view.toolbarViews.PropertiesToolbarState
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
 
 private val TOOLBAR_COLLAPSED_WIDTH = 50.dp
 // EditorActionToolbar
@@ -44,9 +54,9 @@ val PALETTE_MIN_HEIGHT = 50.dp
 private val PALETTE_MAX_HEIGHT = 600.dp
 
 // PropertiesToolbar
-private val PROPERTIES_TOOLBAR_DEFAULT_WIDTH = 250.dp
+private val PROPERTIES_TOOLBAR_DEFAULT_WIDTH = 300.dp
 val PROPERTIES_TOOLBAR_MIN_WIDTH = 150.dp
-private val PROPERTIES_TOOLBAR_MAX_WIDTH = 400.dp
+private val PROPERTIES_TOOLBAR_MAX_WIDTH = 450.dp
 
 
 enum class InputMode { Mouse, Touch }
@@ -156,7 +166,7 @@ fun TileMapEditorView(
             MapCanvas(
                 tileMap = uiState.tileMap,
                 modifier = Modifier
-                    .weight(0.7f)
+                    .weight(0.7f) // Keep canvas taking up most of the vertical space
                     .fillMaxWidth()
                     .padding(vertical = 8.dp)
                     .background(MaterialTheme.colorScheme.surfaceDim),
@@ -169,91 +179,110 @@ fun TileMapEditorView(
                 interactionMode = currentInputMode,
             )
 
-            // Conditional display of Palette or Terrain Editor
-            if (showTerrainEditor && uiState.currentTerrain != null) {
-                // Placeholder for TerrainEditor Composable
-                // TerrainEditor(
-                //     modifier = if (isPaletteOrDropAreaExpanded) { /* ... */ } else { /* ... */ },
-                //     currentTerrain = uiState.currentTerrain!!,
-                //     baseTileSet = uiState.tileMap?.findTileSet(uiState.currentTerrain!!.baseTileSetId),
-                //     actions = remember(viewModel) { /* TerrainEditorActions */ },
-                //     isExpanded = isPaletteOrDropAreaExpanded,
-                //     onToggleExpanded = { isPaletteOrDropAreaExpanded = !isPaletteOrDropAreaExpanded },
-                //     onResize = { delta -> /* paletteHeight resize logic */ },
-                //     currentHeight = if (isPaletteOrDropAreaExpanded) paletteHeight else TOOLBAR_COLLAPSED_WIDTH,
-                // )
-                Text(
-                    "Terrain Editor Placeholder for: ${uiState.currentTerrain?.name}",
-                    modifier = if (isPaletteOrDropAreaExpanded) {
-                        Modifier
-                            .height(paletteHeight)
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceContainer)
-                            .padding(8.dp)
-                    } else {
-                        Modifier
-                            .height(TOOLBAR_COLLAPSED_WIDTH)
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceContainer)
-                            .padding(8.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (isPaletteOrDropAreaExpanded) paletteHeight else TOOLBAR_COLLAPSED_WIDTH) // This is the single collapsible area
+            ) {
+                // Control bar at the top of this panel
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)), // Visual for control bar
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween // Pushes buttons to opposite ends
+                ) {
+                    // Palette/Terrain Mode Toggle Button
+                    IconButton(onClick = { viewModel.toggleBottomPanelFocus() }) {
+                        Icon(
+                            imageVector = if (uiState.isTerrainEditorFocused) Icons.Filled.Landscape else Icons.Filled.Apps,
+                            contentDescription = if (uiState.isTerrainEditorFocused) "Switch to Palette" else "Switch to Terrain Editor"
+                        )
                     }
-                )
-            } else {
-                // Existing PaletteOrDropArea
-                val paletteActions = remember(viewModel) {
-                    PaletteActions(
-                        onImageReceived = { imageBitmap, name ->
-                            viewModel.loadImageForNewTileSet(imageBitmap, name)
-                        },
-                        onDropAreaError = { message ->
-                            viewModel.setPaletteError(message)
-                        },
-                        onPaletteTileSelected = { globalTileId ->
-                            viewModel.selectPaletteTile(globalTileId)
-                        },
-                        onPaletteTabSelected = { tileSet ->
-                            viewModel.setActivePaletteTileSet(tileSet)
-                        },
-                        onAddNewTileSetRequested = {
-                            viewModel.requestNewTileSetLoad()
-                        },
-                    )
+
+                    // Expand/Collapse Button for this panel
+                    IconButton(onClick = {
+                        isPaletteOrDropAreaExpanded = !isPaletteOrDropAreaExpanded
+                    }) {
+                        Icon(
+                            imageVector = if (isPaletteOrDropAreaExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                            contentDescription = "Toggle Panel Expansion"
+                        )
+                    }
                 }
 
-                val currentPaletteState = remember(uiState, showImageDropAreaInPalette) {
-                    PaletteState(
-                        allTileSetsInMap = uiState.tileMap?.tileSets,
-                        currentActiveTileSet = uiState.currentTileSet,
-                        selectedTileIdInPalette = uiState.currentBrushId,
-                        initialNewTileSetAssumedWidth = uiState.newTileSetAssumedWidth,
-                        initialNewTileSetAssumedHeight = uiState.newTileSetAssumedHeight,
-                        paletteError = uiState.paletteError,
-                        transientPaletteSuccessMessage = uiState.transientPaletteSuccessMessage,
-                        showImageDropAreaAsContent = showImageDropAreaInPalette
-                    )
+                // Content area, only composed and visible if expanded
+                if (isPaletteOrDropAreaExpanded) {
+                    Box( // Use a Box to fill the remaining space when expanded
+                        modifier = Modifier
+                            .fillMaxSize() // Fills the parent Column's remaining space
+                            .background(MaterialTheme.colorScheme.surfaceContainer) // Background for the content area
+                    ) {
+                        if (uiState.isTerrainEditorFocused) {
+                            // Terrain Editor Content
+                            if (uiState.currentTerrain != null) {
+                                Text(
+                                    "Terrain Editor Placeholder for: ${uiState.currentTerrain?.name}",
+                                    modifier = Modifier.align(Alignment.Center)
+                                )
+                            } else {
+                                Text(
+                                    "No Terrain Selected. Select a terrain from the hierarchy or create one.",
+                                    modifier = Modifier.align(Alignment.Center)
+                                )
+                            }
+                        } else {
+                            // PaletteOrDropArea Content
+                            val paletteActions = remember(viewModel) {
+                                PaletteActions(
+                                    onImageReceived = { imageBitmap, name ->
+                                        viewModel.loadImageForNewTileSet(imageBitmap, name)
+                                    },
+                                    onDropAreaError = { message ->
+                                        viewModel.setPaletteError(message)
+                                    },
+                                    onPaletteTileSelected = { globalTileId ->
+                                        viewModel.selectPaletteTile(globalTileId)
+                                    },
+                                    onPaletteTabSelected = { tileSet ->
+                                        viewModel.setActivePaletteTileSet(tileSet)
+                                    },
+                                    onAddNewTileSetRequested = {
+                                        viewModel.requestNewTileSetLoad()
+                                    },
+                                )
+                            }
+                            val currentPaletteState =
+                                remember(uiState, showImageDropAreaInPalette) {
+                                    PaletteState(
+                                        allTileSetsInMap = uiState.tileMap?.tileSets,
+                                        currentActiveTileSet = uiState.currentTileSet,
+                                        selectedTileIdInPalette = uiState.currentBrushId,
+                                        initialNewTileSetAssumedWidth = uiState.newTileSetAssumedWidth,
+                                        initialNewTileSetAssumedHeight = uiState.newTileSetAssumedHeight,
+                                        paletteError = uiState.paletteError,
+                                        transientPaletteSuccessMessage = uiState.transientPaletteSuccessMessage,
+                                        showImageDropAreaAsContent = showImageDropAreaInPalette
+                                    )
+                                }
+                            PaletteOrDropArea(
+                                modifier = Modifier.fillMaxSize(), // Palette fills the Box
+                                paletteError = uiState.paletteError,
+                                actions = paletteActions,
+                                isExpanded = isPaletteOrDropAreaExpanded, // Pass the panel's expanded state
+                                currentHeight = paletteHeight, // The current expanded height
+                                paletteState = currentPaletteState,
+                                onResize = { delta ->
+                                    paletteHeight =
+                                        (paletteHeight + delta).coerceIn(
+                                            PALETTE_MIN_HEIGHT,
+                                            PALETTE_MAX_HEIGHT
+                                        )
+                                }
+                            )
+                        }
+                    }
                 }
-
-                PaletteOrDropArea(
-                    modifier = if (isPaletteOrDropAreaExpanded) {
-                        Modifier
-                            .height(paletteHeight)
-                            .fillMaxWidth()
-                    } else {
-                        Modifier
-                            .height(TOOLBAR_COLLAPSED_WIDTH)
-                            .fillMaxWidth()
-                    },
-                    paletteError = uiState.paletteError,
-                    actions = paletteActions,
-                    isExpanded = isPaletteOrDropAreaExpanded,
-                    onToggleExpanded = { isPaletteOrDropAreaExpanded = !isPaletteOrDropAreaExpanded },
-                    onResize = { delta ->
-                        paletteHeight =
-                            (paletteHeight + delta).coerceIn(PALETTE_MIN_HEIGHT, PALETTE_MAX_HEIGHT)
-                    },
-                    currentHeight = if (isPaletteOrDropAreaExpanded) paletteHeight else TOOLBAR_COLLAPSED_WIDTH,
-                    paletteState = currentPaletteState,
-                )
             }
         }
         //----------END CANVAS & PALETTE/TERRAIN EDITOR----------//

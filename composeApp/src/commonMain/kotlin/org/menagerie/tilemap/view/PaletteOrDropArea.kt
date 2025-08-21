@@ -65,7 +65,6 @@ fun PaletteOrDropArea(
     paletteError: String?,
     actions: PaletteActions,
     isExpanded: Boolean,
-    onToggleExpanded: () -> Unit,
     onResize: (Dp) -> Unit,
     currentHeight: Dp,
 ) {
@@ -88,21 +87,6 @@ fun PaletteOrDropArea(
                 }
         ) {
 
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                .padding(horizontal = 4.dp, vertical = 0.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            IconButton(onClick = onToggleExpanded) {
-                Icon(
-                    imageVector = if (isExpanded) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp,
-                    contentDescription = if (isExpanded) "Collapse Palette" else "Expand Palette"
-                )
-            }
         }
 
         if (isExpanded) {

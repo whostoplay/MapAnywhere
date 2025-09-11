@@ -2,6 +2,7 @@ package org.menagerie.tilemap.model
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.IntSize
+import org.menagerie.tilemap.view.AutotileRulePreset
 import kotlin.math.min
 
 // --- Global Constants for Tile ID composition ---
@@ -142,7 +143,8 @@ data class Terrain(
     val id: Int,
     val name: String,
     val baseTileSetId: Int,
-    val terrainTiles: Map<Int, TerrainTile> // Keyed by localId from the base TileSet
+    val terrainTiles: Map<Int, TerrainTile>, // Keyed by localId from the base TileSet
+    val autoTileStrategy: AutotileRulePreset = AutotileRulePreset.MATCH_BOTH,
 )
 
 /**

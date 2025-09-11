@@ -4,6 +4,8 @@ import org.menagerie.tilemap.model.AutotileRules
 import org.menagerie.tilemap.model.Terrain
 import org.menagerie.tilemap.model.TileMap
 import org.menagerie.tilemap.model.TerrainTile // Assuming TerrainTile is in .model
+import org.menagerie.tilemap.model.TileSet // Required for applyPresetToTerrain
+import org.menagerie.tilemap.view.AutotileRulePreset // Required for applyPresetToTerrain
 
 // --- Result Data Classes ---
 
@@ -49,22 +51,24 @@ class TerrainViewModel {
     ): NewTerrainResult {
         val layer = currentMap.getLayerById(layerId)
         if (layer == null) {
-            return NewTerrainResult(currentMap, Terrain(-1, "", -1, emptyMap()), "Layer (ID: $layerId) not found.")
+            return NewTerrainResult(currentMap, Terrain(-1, "", -1, emptyMap(), AutotileRulePreset.MATCH_BOTH), "Layer (ID: $layerId) not found.")
         }
 
         val baseTileSet = currentMap.tileSets[baseTileSetId]
         if (baseTileSet == null) {
-            return NewTerrainResult(currentMap, Terrain(-1, "", -1, emptyMap()), "Base TileSet (ID: $baseTileSetId) not found.")
+            return NewTerrainResult(currentMap, Terrain(-1, "", -1, emptyMap(), AutotileRulePreset.MATCH_BOTH), "Base TileSet (ID: $baseTileSetId) not found.")
         }
 
         val newTerrainId = currentMap.nextTerrainIdCounter
 
         // Initialize terrain tiles based on the base tileset
+        // ALL tiles from the base tileset are initially added to the terrain's definition,
+        // but marked as inactive. The user then activates the ones they want.
         val terrainTiles = baseTileSet.tiles.map { (localId, _) ->
             TerrainTile(
                 localId = localId,
-                isActive = false, // Default to inactive
-                autotileRules = AutotileRules.NON_CORE_TILE // Default rules
+                isActive = false, // Default all to inactive
+                autotileRules = AutotileRules.NON_CORE_TILE // Default rules, consider SOLID_TILE if more appropriate
             )
         }.associateBy { it.localId }
 
@@ -72,7 +76,8 @@ class TerrainViewModel {
             id = newTerrainId,
             name = terrainName.ifBlank { "Terrain $newTerrainId" },
             baseTileSetId = baseTileSetId,
-            terrainTiles = terrainTiles
+            terrainTiles = terrainTiles,
+            autoTileStrategy = AutotileRulePreset.MATCH_BOTH // Default strategy
         )
 
         val updatedMap = currentMap.withTerrainAddedToLayer(layerId, newTerrain)
@@ -123,19 +128,21 @@ class TerrainViewModel {
     ): NewTerrainResult {
         val targetLayer = currentMap.getLayerById(targetLayerId)
         if (targetLayer == null) {
-            val dummyTerrain = currentMap.terrains[terrainToCopyId] ?: Terrain(-1, "Error", -1, emptyMap())
+            val dummyTerrain = currentMap.terrains[terrainToCopyId] ?: Terrain(-1, "Error", -1, emptyMap(), AutotileRulePreset.MATCH_BOTH)
             return NewTerrainResult(currentMap, dummyTerrain, "Target Layer (ID: $targetLayerId) not found.")
         }
 
         val terrainToCopy = currentMap.terrains[terrainToCopyId]
         if (terrainToCopy == null) {
-            return NewTerrainResult(currentMap, Terrain(-1, "Error", -1, emptyMap()), "Terrain to copy (ID: $terrainToCopyId) not found.")
+            return NewTerrainResult(currentMap, Terrain(-1, "Error", -1, emptyMap(), AutotileRulePreset.MATCH_BOTH), "Terrain to copy (ID: $terrainToCopyId) not found.")
         }
 
         val newTerrainId = currentMap.nextTerrainIdCounter
+        // When copying, ensure the autotileStrategy is also copied.
         val newCopiedTerrain = terrainToCopy.copy(
             id = newTerrainId,
             name = "${terrainToCopy.name} (Copy)"
+            // autotileStrategy is implicitly copied by terrainToCopy.copy()
         )
 
         val updatedMap = currentMap.withTerrainAddedToLayer(targetLayerId, newCopiedTerrain)
@@ -153,7 +160,7 @@ class TerrainViewModel {
      * @param terrainToUpdate The Terrain object to modify.
      * @param localTileId The local ID of the tile within the terrain's base tileset.
      * @param newAutotileRules The new autotile rules to apply.
-     * @return The updated [Terrain] object. Returns the original object if the tile is not found.
+     * @return The updated [Terrain] object. Returns the original object if the tile is not found or rules are identical.
      */
     fun updateTerrainTileAutotile(
         terrainToUpdate: Terrain,
@@ -163,6 +170,10 @@ class TerrainViewModel {
         val tileToUpdate = terrainToUpdate.terrainTiles[localTileId]
             ?: return terrainToUpdate // Tile not found in this terrain, return original
 
+        if (tileToUpdate.autotileRules == newAutotileRules) {
+            return terrainToUpdate // Rules are identical, no change needed
+        }
+
         val updatedTile = tileToUpdate.copy(autotileRules = newAutotileRules)
         val updatedTerrainTiles = terrainToUpdate.terrainTiles + (localTileId to updatedTile)
         return terrainToUpdate.copy(terrainTiles = updatedTerrainTiles)
@@ -170,21 +181,132 @@ class TerrainViewModel {
 
     /**
      * Toggles the active state of a specific tile within a terrain.
+     * If the tile is not part of the terrain's definition, it's added as active.
      *
      * @param terrainToUpdate The Terrain object to modify.
      * @param localTileId The local ID of the tile within the terrain's base tileset.
-     * @return The updated [Terrain] object. Returns the original object if the tile is not found.
+     * @return The updated [Terrain] object.
      */
     fun toggleTerrainTileActive(
         terrainToUpdate: Terrain,
         localTileId: Int
     ): Terrain {
-        val tileToUpdate = terrainToUpdate.terrainTiles[localTileId]
-            ?: return terrainToUpdate // Tile not found, return original
+        val existingTerrainTile = terrainToUpdate.terrainTiles[localTileId]
 
-        val updatedTile = tileToUpdate.copy(isActive = !tileToUpdate.isActive)
-        val updatedTerrainTiles = terrainToUpdate.terrainTiles + (localTileId to updatedTile)
-        return terrainToUpdate.copy(terrainTiles = updatedTerrainTiles)
+        if (existingTerrainTile != null) {
+            // Tile exists, toggle its active state
+            val updatedTile = existingTerrainTile.copy(isActive = !existingTerrainTile.isActive)
+            if (updatedTile.isActive == existingTerrainTile.isActive) { // Should not happen with a toggle but defensive
+                return terrainToUpdate
+            }
+            val updatedTerrainTiles = terrainToUpdate.terrainTiles + (localTileId to updatedTile)
+            return terrainToUpdate.copy(terrainTiles = updatedTerrainTiles)
+        } else {
+            // Tile does not exist in the terrain's definition.
+            // "Toggling" it means adding it as an active tile with default rules.
+            val newTile = TerrainTile(
+                localId = localTileId,
+                isActive = true, // Explicitly active
+                autotileRules = AutotileRules.SOLID_TILE // Default autotile rules for a new tile
+            )
+            val updatedTerrainTiles = terrainToUpdate.terrainTiles + (localTileId to newTile)
+            return terrainToUpdate.copy(terrainTiles = updatedTerrainTiles)
+        }
     }
-}
 
+    /**
+     * Updates the autotile strategy for a given terrain.
+     *
+     * @param terrainToUpdate The Terrain object to modify.
+     * @param preset The new AutotileRulePreset to apply to the terrain.
+     * @param baseTileSet The base TileSet for the terrain (currently unused by this function but kept for API consistency).
+     * @return A new [Terrain] instance with the updated autotileStrategy. Returns the original if the preset is unchanged.
+     */
+    fun applyPresetToTerrain(
+        terrainToUpdate: Terrain,
+        preset: AutotileRulePreset,
+    ): Terrain {
+        // Check if the strategy is actually changing
+        if (terrainToUpdate.autoTileStrategy == preset) {
+            return terrainToUpdate // No change, return the original object
+        }
+
+        // Return a new Terrain instance with the updated autotileStrategy
+        return terrainToUpdate.copy(autoTileStrategy = preset)
+    }
+
+    // In TerrainViewModel.kt
+
+// Ensure necessary imports are present:
+// import org.menagerie.tilemap.model.TileMap
+// import org.menagerie.tilemap.model.Terrain
+// import org.menagerie.tilemap.model.TerrainTile
+// import org.menagerie.tilemap.model.AutotileRules
+// import org.menagerie.tilemap.view.AutotileRulePreset // If not already imported
+
+    /**
+     * Handles changing the base TileSet for an existing Terrain.
+     * This will re-initialize the terrain's tiles based on the new TileSet,
+     * marking all new tiles as inactive by default.
+     *
+     * @param currentMap The current TileMap.
+     * @param terrainId The ID of the Terrain to update.
+     * @param newBaseTileSetId The ID of the new base TileSet.
+     * @return A [NewTerrainResult] containing the updated map and the modified terrain.
+     *         Error will be set if the terrain or new TileSet is not found.
+     */
+    fun handleChangeTerrainBaseTileSet(
+        currentMap: TileMap,
+        terrainId: Int,
+        newBaseTileSetId: Int
+    ): NewTerrainResult {
+        val terrainToUpdate = currentMap.terrains[terrainId]
+        if (terrainToUpdate == null) {
+            // Create a dummy terrain for the error case, ensuring autotileStrategy is present
+            val dummyErrorTerrain = Terrain(-1, "Error", -1, emptyMap(), AutotileRulePreset.MATCH_BOTH)
+            return NewTerrainResult(currentMap, dummyErrorTerrain, "Terrain (ID: $terrainId) not found.")
+        }
+
+        val newBaseTileSet = currentMap.tileSets[newBaseTileSetId]
+        if (newBaseTileSet == null) {
+            // Return original terrainToUpdate in error case, as it's the one that failed to update
+            return NewTerrainResult(currentMap, terrainToUpdate, "New base TileSet (ID: $newBaseTileSetId) not found.")
+        }
+
+        // Option B: Re-initialize terrainTiles based on the new baseTileSet.
+        // All tiles from the new base tileset are added to the terrain's definition,
+        // marked as inactive by default. The user then activates the ones they want.
+        val newTerrainTiles = newBaseTileSet.tiles.map { (localId, _) ->
+            TerrainTile(
+                localId = localId,
+                isActive = false, // Default all to inactive
+                autotileRules = AutotileRules.NON_CORE_TILE // Or SOLID_TILE, consistent with new terrain creation
+            )
+        }.associateBy { it.localId }
+
+        val updatedTerrain = terrainToUpdate.copy(
+            baseTileSetId = newBaseTileSetId,
+            terrainTiles = newTerrainTiles
+            // name and autotileStrategy remain unchanged unless explicitly handled
+        )
+
+        // Replace the old terrain with the updated one in the map's terrain collection
+        val updatedTerrainsMap = currentMap.terrains - terrainId + (updatedTerrain.id to updatedTerrain)
+
+        // The TileMap's activeLayerId and layers might not need direct changes here,
+        // as layers store terrain IDs, not the terrain objects themselves.
+        // However, if the TileMap has a direct reference to the currentTerrain that needs updating,
+        // that would be handled by the EditorViewModel when it consumes this result.
+        val finalUpdatedMap = currentMap.copy(
+            terrains = updatedTerrainsMap,
+            nextTerrainIdCounter = currentMap.nextTerrainIdCounter // Ensure counter isn't accidentally reset
+        )
+
+        return NewTerrainResult(
+            updatedMap = finalUpdatedMap,
+            newTerrain = updatedTerrain,
+            error = null
+        )
+    }
+
+}

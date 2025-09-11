@@ -82,7 +82,22 @@ fun TileMapEditorView(
     var propertiesToolbarWidth by remember { mutableStateOf(PROPERTIES_TOOLBAR_DEFAULT_WIDTH) }
 
     val showImageDropAreaInPalette = uiState.isRequestingNewTileSetLoad || uiState.tileMap?.tileSets?.isEmpty() == true
-    val showTerrainEditor = uiState.currentTerrain != null // Determine if terrain editor should be shown
+    val newTerrainRequestState = uiState.newTerrainRequest
+
+    if(newTerrainRequestState != null){
+        val tileSetsToShow = uiState.tileMap?.tileSets?.values?.toList() ?: emptyList()
+        BaseTileSetSelectionDialog(
+            availableTileSets = tileSetsToShow,
+            initialTerrainName = newTerrainRequestState.initialName,
+            onTileSetSelected = { selectedTileSetId ->
+                viewModel.confirmNewTerrainWithSelectedTileSet(selectedTileSetId)
+            },
+            onCancel = {
+                viewModel.cancelNewTerrainRequest()
+            }
+        )
+    }
+
 
     Row(modifier = Modifier.fillMaxSize()) {
 
@@ -117,7 +132,7 @@ fun TileMapEditorView(
                     // For simplicity, we might pick the first available tileset if any.
                     val firstTileSetId = uiState.tileMap?.tileSets?.values?.firstOrNull()?.id
                     if (firstTileSetId != null) {
-                        viewModel.addTerrainToLayer(layerId, firstTileSetId, "New Terrain")
+                        viewModel.addTerrainToLayer(layerId, "New Terrain")
                     } else {
                         viewModel.setPaletteError("Cannot create terrain: No tilesets available in map.")
                     }
@@ -220,14 +235,37 @@ fun TileMapEditorView(
                     ) {
                         if (uiState.isTerrainEditorFocused) {
                             // Terrain Editor Content
-                            if (uiState.currentTerrain != null) {
-                                Text(
-                                    "Terrain Editor Placeholder for: ${uiState.currentTerrain?.name}",
-                                    modifier = Modifier.align(Alignment.Center)
-                                )
+                            val currentTerrain = uiState.currentTerrain
+                            val currentTileMap = uiState.tileMap // Read into a local variable
+
+                            if (currentTerrain != null && currentTileMap != null) { // Check local variables
+                                val baseTs = currentTileMap.tileSets[currentTerrain.baseTileSetId] // Use local variables
+
+                                if (baseTs != null) {
+                                    TerrainEditorPanel(
+                                        modifier = Modifier.fillMaxSize(),
+                                        terrain = currentTerrain, // Use local variable
+                                        baseTileSet = baseTs,
+                                        onToggleTileActive = { localTileId ->
+                                            viewModel.toggleTerrainTileActive(currentTerrain.id, localTileId)
+                                        },
+                                        onApplyPresetToTerrain = { preset ->
+                                            viewModel.applyPresetToTerrain(currentTerrain, preset)
+                                        },
+                                        onRequestChangeBaseTileSet = {
+                                            viewModel.requestChangeTerrainBaseTileSet(currentTerrain.id)
+                                        },
+                                    )
+                                } else {
+                                    Text(
+                                        "Error: Base tileset for terrain '${currentTerrain.name}' not found.",
+                                        modifier = Modifier.align(Alignment.Center)
+                                    )
+                                }
                             } else {
+                                // This is the original else block: No Terrain Selected or TileMap not available.
                                 Text(
-                                    "No Terrain Selected. Select a terrain from the hierarchy or create one.",
+                                    "No Terrain Selected or TileMap not available. Select a terrain from the hierarchy or create one.",
                                     modifier = Modifier.align(Alignment.Center)
                                 )
                             }

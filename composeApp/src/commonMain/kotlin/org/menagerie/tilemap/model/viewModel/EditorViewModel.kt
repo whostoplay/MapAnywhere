@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import org.menagerie.tilemap.model.AutotileRulePreset
 import org.menagerie.tilemap.model.AutotileRules
 import org.menagerie.tilemap.model.DEFAULT_LAYER_GRID_HEIGHT
 import org.menagerie.tilemap.model.DEFAULT_LAYER_GRID_WIDTH
@@ -20,8 +21,6 @@ import org.menagerie.tilemap.model.PropertyUpdateAction
 import org.menagerie.tilemap.model.Terrain
 import org.menagerie.tilemap.model.TileMap
 import org.menagerie.tilemap.model.TileSet
-import org.menagerie.tilemap.model.TileShape
-import org.menagerie.tilemap.view.AutotileRulePreset
 
 
 // ViewModel specific defaults
@@ -1077,4 +1076,33 @@ class TileMapEditorViewModel : PlatformViewModel() {
         }
     }
 
+    fun toggleAutotileRule(localTileId: Int, ruleX: Int, ruleY: Int) {
+        _uiState.update { currentState ->
+            val currentMap = currentState.tileMap ?: return@update currentState
+            val currentTerrain = currentState.currentTerrain ?: return@update currentState
+
+            // Call the method in TerrainViewModel
+            val updatedTerrain = terrainViewModel.handleToggleAutotileRule(
+                terrainToUpdate = currentTerrain,
+                localTileId = localTileId,
+                ruleX = ruleX,
+                ruleY = ruleY
+            )
+
+            // If the terrain object itself hasn't changed (e.g., rule was already set/unset, or tile not found)
+            // handleToggleAutotileRule returns the original object, so '===' works.
+            if (updatedTerrain === currentTerrain) {
+                return@update currentState // No actual change in terrain data
+            }
+
+            // Update the TileMap with the modified Terrain
+            val updatedMap = currentMap.withTerrain(updatedTerrain)
+
+            // Update the UI state
+            currentState.copy(
+                tileMap = updatedMap,
+                currentTerrain = updatedTerrain // Also update the currentTerrain in the UI state
+            )
+        }
+    }
 }

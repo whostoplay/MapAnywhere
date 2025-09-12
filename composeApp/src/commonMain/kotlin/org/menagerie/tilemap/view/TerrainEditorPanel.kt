@@ -39,17 +39,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import org.menagerie.tilemap.model.AutotileRulePreset
 import org.menagerie.tilemap.model.AutotileRules // From MapData.kt
 import org.menagerie.tilemap.model.Terrain       // From MapData.kt
 import org.menagerie.tilemap.model.TileSet        // From MapData.kt
 
 // Enum for Autotile Rule Presets
-enum class AutotileRulePreset {
-    MATCH_CORNERS,
-    MATCH_SIDES,
-    MATCH_BOTH,
-    MATCH_NONE,
-}
+
 
 @Composable
 fun TerrainEditorPanel(

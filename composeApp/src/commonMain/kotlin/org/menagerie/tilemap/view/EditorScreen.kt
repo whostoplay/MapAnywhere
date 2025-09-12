@@ -35,6 +35,8 @@ import org.menagerie.tilemap.view.toolbarViews.PropertiesToolbarActions
 import org.menagerie.tilemap.view.toolbarViews.PropertiesToolbarState
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.ui.Alignment
 
 private val TOOLBAR_COLLAPSED_WIDTH = 50.dp
@@ -235,39 +237,65 @@ fun TileMapEditorView(
                     ) {
                         if (uiState.isTerrainEditorFocused) {
                             // Terrain Editor Content
-                            val currentTerrain = uiState.currentTerrain
-                            val currentTileMap = uiState.tileMap // Read into a local variable
+                            var selectedTabIndex by remember { mutableStateOf(0) }
+                            val tabTitles = listOf("Terrain Properties", "Autotile Rules")
 
-                            if (currentTerrain != null && currentTileMap != null) { // Check local variables
-                                val baseTs = currentTileMap.tileSets[currentTerrain.baseTileSetId] // Use local variables
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                TabRow(selectedTabIndex = selectedTabIndex) {
+                                    tabTitles.forEachIndexed { index, title ->
+                                        Tab(
+                                            selected = selectedTabIndex == index,
+                                            onClick = { selectedTabIndex = index },
+                                            text = { Text(title) }
+                                        )
+                                    }
+                                }
+                                val currentTerrain = uiState.currentTerrain
+                                val currentTileMap = uiState.tileMap
 
-                                if (baseTs != null) {
-                                    TerrainEditorPanel(
-                                        modifier = Modifier.fillMaxSize(),
-                                        terrain = currentTerrain, // Use local variable
-                                        baseTileSet = baseTs,
-                                        onToggleTileActive = { localTileId ->
-                                            viewModel.toggleTerrainTileActive(currentTerrain.id, localTileId)
-                                        },
-                                        onApplyPresetToTerrain = { preset ->
-                                            viewModel.applyPresetToTerrain(currentTerrain, preset)
-                                        },
-                                        onRequestChangeBaseTileSet = {
-                                            viewModel.requestChangeTerrainBaseTileSet(currentTerrain.id)
-                                        },
-                                    )
+                                if (currentTerrain != null && currentTileMap != null) {
+                                    val baseTs = currentTileMap.tileSets[currentTerrain.baseTileSetId]
+                                    if (baseTs != null) {
+                                        when (selectedTabIndex) {
+                                            0 -> {
+                                                TerrainEditorPanel(
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    terrain = currentTerrain,
+                                                    baseTileSet = baseTs,
+                                                    onToggleTileActive = { localTileId ->
+                                                        viewModel.toggleTerrainTileActive(currentTerrain.id, localTileId)
+                                                    },
+                                                    onApplyPresetToTerrain = { preset ->
+                                                        viewModel.applyPresetToTerrain(currentTerrain, preset)
+                                                    },
+                                                    onRequestChangeBaseTileSet = {
+                                                        viewModel.requestChangeTerrainBaseTileSet(currentTerrain.id)
+                                                    },
+                                                )
+                                            }
+                                            1 -> {
+                                                TerrainLayoutPanel(
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    terrain = currentTerrain,
+                                                    baseTileSet = baseTs,
+                                                    onToggleAutotileRule = { localTileId, ruleX, ruleY ->
+                                                        viewModel.toggleAutotileRule(localTileId, ruleX, ruleY)
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        Text(
+                                            "Error: Base tileset for terrain '${currentTerrain.name}' not found.",
+                                            modifier = Modifier.align(Alignment.CenterHorizontally).padding(16.dp)
+                                        )
+                                    }
                                 } else {
                                     Text(
-                                        "Error: Base tileset for terrain '${currentTerrain.name}' not found.",
-                                        modifier = Modifier.align(Alignment.Center)
+                                        "No Terrain Selected or TileMap not available. Select a terrain from the hierarchy or create one.",
+                                        modifier = Modifier.align(Alignment.CenterHorizontally).padding(16.dp)
                                     )
                                 }
-                            } else {
-                                // This is the original else block: No Terrain Selected or TileMap not available.
-                                Text(
-                                    "No Terrain Selected or TileMap not available. Select a terrain from the hierarchy or create one.",
-                                    modifier = Modifier.align(Alignment.Center)
-                                )
                             }
                         } else {
                             // PaletteOrDropArea Content

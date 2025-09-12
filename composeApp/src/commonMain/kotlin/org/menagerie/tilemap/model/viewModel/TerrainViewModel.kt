@@ -1,11 +1,12 @@
 package org.menagerie.tilemap.model.viewModel
 
+import org.menagerie.tilemap.model.AutotileRulePreset
 import org.menagerie.tilemap.model.AutotileRules
 import org.menagerie.tilemap.model.Terrain
 import org.menagerie.tilemap.model.TileMap
 import org.menagerie.tilemap.model.TerrainTile // Assuming TerrainTile is in .model
 import org.menagerie.tilemap.model.TileSet // Required for applyPresetToTerrain
-import org.menagerie.tilemap.view.AutotileRulePreset // Required for applyPresetToTerrain
+import org.menagerie.tilemap.model.toggleRule // Added for handleToggleAutotileRule
 
 // --- Result Data Classes ---
 
@@ -68,7 +69,6 @@ class TerrainViewModel {
             TerrainTile(
                 localId = localId,
                 isActive = false, // Default all to inactive
-                autotileRules = AutotileRules.NON_CORE_TILE // Default rules, consider SOLID_TILE if more appropriate
             )
         }.associateBy { it.localId }
 
@@ -196,21 +196,18 @@ class TerrainViewModel {
         if (existingTerrainTile != null) {
             // Tile exists, toggle its active state
             val updatedTile = existingTerrainTile.copy(isActive = !existingTerrainTile.isActive)
-            if (updatedTile.isActive == existingTerrainTile.isActive) { // Should not happen with a toggle but defensive
-                return terrainToUpdate
-            }
+            // The following check is defensive; if isActive is a boolean, !isActive will always be different.
+            // if (updatedTile.isActive == existingTerrainTile.isActive) { 
+            //     return terrainToUpdate
+            // }
             val updatedTerrainTiles = terrainToUpdate.terrainTiles + (localTileId to updatedTile)
             return terrainToUpdate.copy(terrainTiles = updatedTerrainTiles)
         } else {
             // Tile does not exist in the terrain's definition.
-            // "Toggling" it means adding it as an active tile with default rules.
-            val newTile = TerrainTile(
-                localId = localTileId,
-                isActive = true, // Explicitly active
-                autotileRules = AutotileRules.SOLID_TILE // Default autotile rules for a new tile
-            )
-            val updatedTerrainTiles = terrainToUpdate.terrainTiles + (localTileId to newTile)
-            return terrainToUpdate.copy(terrainTiles = updatedTerrainTiles)
+            // This means the localTileId from TerrainEditorPanel does not correspond to a tile
+            // that was part of the baseTileSet.tiles when this terrain was initialized.
+            // We should not add a new TerrainTile here; only existing, defined tiles can be toggled.
+            return terrainToUpdate // Return original terrain, no change
         }
     }
 
@@ -219,7 +216,6 @@ class TerrainViewModel {
      *
      * @param terrainToUpdate The Terrain object to modify.
      * @param preset The new AutotileRulePreset to apply to the terrain.
-     * @param baseTileSet The base TileSet for the terrain (currently unused by this function but kept for API consistency).
      * @return A new [Terrain] instance with the updated autotileStrategy. Returns the original if the preset is unchanged.
      */
     fun applyPresetToTerrain(
@@ -234,15 +230,6 @@ class TerrainViewModel {
         // Return a new Terrain instance with the updated autotileStrategy
         return terrainToUpdate.copy(autoTileStrategy = preset)
     }
-
-    // In TerrainViewModel.kt
-
-// Ensure necessary imports are present:
-// import org.menagerie.tilemap.model.TileMap
-// import org.menagerie.tilemap.model.Terrain
-// import org.menagerie.tilemap.model.TerrainTile
-// import org.menagerie.tilemap.model.AutotileRules
-// import org.menagerie.tilemap.view.AutotileRulePreset // If not already imported
 
     /**
      * Handles changing the base TileSet for an existing Terrain.
@@ -280,7 +267,6 @@ class TerrainViewModel {
             TerrainTile(
                 localId = localId,
                 isActive = false, // Default all to inactive
-                autotileRules = AutotileRules.NON_CORE_TILE // Or SOLID_TILE, consistent with new terrain creation
             )
         }.associateBy { it.localId }
 
@@ -309,4 +295,34 @@ class TerrainViewModel {
         )
     }
 
+    /**
+     * Toggles a specific autotile rule for a given tile within a terrain.
+     *
+     * @param terrainToUpdate The terrain to modify.
+     * @param localTileId The local ID of the tile within the terrain's base TileSet.
+     * @param ruleX The x-coordinate (0-2) of the rule in the 3x3 grid.
+     * @param ruleY The y-coordinate (0-2) of the rule in the 3x3 grid.
+     * @return The updated [Terrain] object. Returns the original if the tile is not found or the rule was not changed.
+     */
+    fun handleToggleAutotileRule(
+        terrainToUpdate: Terrain,
+        localTileId: Int,
+        ruleX: Int,
+        ruleY: Int
+    ): Terrain {
+        val tileToUpdate = terrainToUpdate.terrainTiles[localTileId]
+            ?: return terrainToUpdate // Tile not found
+
+        val currentRules = tileToUpdate.autotileRules
+        // Uses the toggleRule extension function from MapData.kt (org.menagerie.tilemap.model.toggleRule)
+        val newRules = currentRules.toggleRule(ruleX, ruleY)
+
+        if (newRules == currentRules) {
+            return terrainToUpdate // No change
+        }
+
+        val updatedTile = tileToUpdate.copy(autotileRules = newRules)
+        val updatedTerrainTiles = terrainToUpdate.terrainTiles + (localTileId to updatedTile)
+        return terrainToUpdate.copy(terrainTiles = updatedTerrainTiles)
+    }
 }

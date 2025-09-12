@@ -2,8 +2,14 @@ package org.menagerie.tilemap.model
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.IntSize
-import org.menagerie.tilemap.view.AutotileRulePreset
 import kotlin.math.min
+
+enum class AutotileRulePreset {
+    MATCH_CORNERS,
+    MATCH_SIDES,
+    MATCH_BOTH,
+    MATCH_NONE,
+}
 
 // --- Global Constants for Tile ID composition ---
 const val TILESET_ID_BITS = 8
@@ -112,8 +118,19 @@ data class AutotileRules(
     companion object {
         // Default might be a solid tile, all neighbors are part of the terrain
         val SOLID_TILE = AutotileRules()
-        // A tile that is part of the terrain but doesn\'t trigger transitions from its center
+        // A tile that is part of the terrain but doesn't trigger transitions from its center
         val NON_CORE_TILE = AutotileRules(center = false)
+
+        val CORE_TILE = AutotileRules(
+            topLeft = false,
+            topRight = false,
+            top = false,
+            left = false,
+            right = false,
+            bottomLeft = false,
+            bottom = false,
+            bottomRight = false,
+        )
     }
 }
 
@@ -125,7 +142,7 @@ data class AutotileRules(
  */
 data class TerrainTile(
     val localId: Int, // Corresponds to Tile.localId in the base TileSet
-    val autotileRules: AutotileRules = AutotileRules.SOLID_TILE,
+    val autotileRules: AutotileRules = AutotileRules.CORE_TILE,
     val isActive: Boolean = true // Whether this tile is considered for autotiling or part of the terrain
 )
 
@@ -735,3 +752,60 @@ val TileMap.canvasPixelWidth: Int
 val TileMap.canvasPixelHeight: Int
     get() = layers.filter { it.isVisible }
         .maxOfOrNull { it.layerPixelHeight + it.offsetY }?.coerceAtLeast(1) ?: 1
+
+/**
+ * Helper to check if a specific rule in the 3x3 grid is set.
+ * (0,0) is topLeft, (1,0) is top, (2,0) is topRight
+ * (0,1) is left,   (1,1) is center, (2,1) is right
+ * (0,2) is bottomLeft, (1,2) is bottom, (2,2) is bottomRight
+ */
+fun AutotileRules.isRuleSet(ruleX: Int, ruleY: Int): Boolean {
+    return when (ruleY) {
+        0 -> when (ruleX) {
+            0 -> topLeft
+            1 -> top
+            2 -> topRight
+            else -> false
+        }
+        1 -> when (ruleX) {
+            0 -> left
+            1 -> center
+            2 -> right
+            else -> false
+        }
+        2 -> when (ruleX) {
+            0 -> bottomLeft
+            1 -> bottom
+            2 -> bottomRight
+            else -> false
+        }
+        else -> false
+    }
+}
+
+/**
+ * Helper to toggle a specific rule in the 3x3 grid and return new AutotileRules.
+ */
+fun AutotileRules.toggleRule(ruleX: Int, ruleY: Int): AutotileRules {
+    return when (ruleY) {
+        0 -> when (ruleX) {
+            0 -> this.copy(topLeft = !this.topLeft)
+            1 -> this.copy(top = !this.top)
+            2 -> this.copy(topRight = !this.topRight)
+            else -> this
+        }
+        1 -> when (ruleX) {
+            0 -> this.copy(left = !this.left)
+            1 -> this.copy(center = !this.center)
+            2 -> this.copy(right = !this.right)
+            else -> this
+        }
+        2 -> when (ruleX) {
+            0 -> this.copy(bottomLeft = !this.bottomLeft)
+            1 -> this.copy(bottom = !this.bottom)
+            2 -> this.copy(bottomRight = !this.bottomRight)
+            else -> this
+        }
+        else -> this
+    }
+}

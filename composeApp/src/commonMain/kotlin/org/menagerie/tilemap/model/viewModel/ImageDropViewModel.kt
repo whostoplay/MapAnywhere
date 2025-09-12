@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.IntSize
 import org.menagerie.tilemap.model.TileSet
 import org.menagerie.tilemap.model.TileShape
+import org.menagerie.tilemap.model.Tile // Import Tile
 
 class ImageDropViewModel {
 
@@ -36,11 +37,24 @@ class ImageDropViewModel {
         val columns = if (newTileWidth > 0) imageBitmap.width / newTileWidth else 0
         val rows = if (newTileHeight > 0) imageBitmap.height / newTileHeight else 0
 
+        // Populate the tiles map
+        val tilesMap = mutableMapOf<Int, Tile>()
+        if (columns > 0 && rows > 0) {
+            for (row in 0 until rows) {
+                for (col in 0 until columns) {
+                    val localId = row * columns + col
+                    // The Tile.image can be null for now, as MapCanvas doesn't use it directly from here.
+                    // TerrainLayoutPanel will be adapted.
+                    tilesMap[localId] = Tile(localId = localId, image = null)
+                }
+            }
+        }
+
         return TileSet(
             id = nextTileSetId,
             name = name.ifBlank { "TileSet $nextTileSetId" },
             tileSize = IntSize(newTileWidth, newTileHeight),
-            tiles = emptyMap(), // Actual tiles should be sliced based on image and dimensions
+            tiles = tilesMap.toMap(), // Use the populated map
             sourceImage = imageBitmap,
             tileShape = TileShape.SQUARE, // Default, can be changed later
             columns = columns,

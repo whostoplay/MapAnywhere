@@ -67,6 +67,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
 
     private val _uiState = MutableStateFlow(TileMapEditorUiState())
     val uiState: StateFlow<TileMapEditorUiState> = _uiState.asStateFlow()
+    private var lastPaintedAutotileCoords: Pair<Int, Int>? = null
 
     private val imageDropViewModel = ImageDropViewModel()
     private val paletteViewModel = PaletteViewModel()
@@ -84,6 +85,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
         initialDefaultLayerGridWidth: Int = DEFAULT_LAYER_GRID_WIDTH,
         initialDefaultLayerGridHeight: Int = DEFAULT_LAYER_GRID_HEIGHT
     ) {
+        lastPaintedAutotileCoords = null
         val newMap = TileMap.Companion.createEmpty(
             mapName = "Untitled Map",
             initialDefaultNewLayerGridWidth = initialDefaultLayerGridWidth,
@@ -123,73 +125,119 @@ class TileMapEditorViewModel : PlatformViewModel() {
     }
 
     fun selectTool(tool: EditorTool) {
+        lastPaintedAutotileCoords = null
         _uiState.update { it.copy(currentTool = tool) }
     }
 
     fun paintTile(layerIdFromCanvas: Int, xInLayerGrid: Int, yInLayerGrid: Int) {
         val currentState = _uiState.value
-        val currentMap = currentState.tileMap ?: return
+        val initialMap = currentState.tileMap ?: return
 
-        // Active layer ID for painting is typically the map's active layer,
-        // but eyedropper might pick from any layer.
-        // The CanvasViewModel's paintTile will handle this distinction.
-        val activeLayerIdForPainting = currentMap.activeLayerId
+        val currentTool = currentState.currentTool
+        val currentCoords = Pair(xInLayerGrid, yInLayerGrid)
+        // Retrieve previous autotile coordinates *before* potentially updating lastPaintedAutotileCoords
+        val previousCoordsToUpdate = if (currentTool == EditorTool.AUTOTILE_BRUSH) {
+            lastPaintedAutotileCoords // Assumes this property exists at class level
+        } else {
+            null
+        }
 
-        val result = canvasViewModel.paintTile(
-            tileMap = currentMap,
+        // --- 1. Paint Current Tile ---
+        val activeLayerIdForPainting = initialMap.activeLayerId
+        val firstPaintResult = canvasViewModel.paintTile(
+            tileMap = initialMap,
             activeLayerIdFromMap = activeLayerIdForPainting,
-            layerIdFromCanvas = layerIdFromCanvas, // Specifically for eyedropper context
+            layerIdFromCanvas = layerIdFromCanvas,
             xInLayerGrid = xInLayerGrid,
             yInLayerGrid = yInLayerGrid,
-            currentTool = currentState.currentTool,
+            currentTool = currentTool,
             currentBrushId = currentState.currentBrushId,
             isTerrainEditorFocused = currentState.isTerrainEditorFocused,
-            currentTerrain = currentState.currentTerrain // For future terrain painting logic
+            currentTerrain = currentState.currentTerrain
         )
 
-        result.updatedTileMap?.let { updatedMap ->
-            _uiState.update {
-                var newUiState = it.copy(tileMap = updatedMap)
-                if (result.error != null) {
-                    newUiState = newUiState.copy(paletteError = result.error)
-                }
+        var mapAfterFirstPaint = firstPaintResult.updatedTileMap ?: initialMap
+        var overallError = firstPaintResult.error
+        var mapForUi = mapAfterFirstPaint
 
-                // Handle eyedropper results
-                if (currentState.currentTool == EditorTool.EYEDROPPER) {
-                    if (result.newBrushIdForEyedropper != null && result.newTileSetForEyedropper != null) {
-                        // Eyedropper successfully picked a tile
-                        val paletteResult = paletteViewModel.handlePaletteTileSelected(
-                            result.newBrushIdForEyedropper,
-                            updatedMap // Use the potentially updated map
-                        )
-                        newUiState = newUiState.copy(
-                            currentBrushId = paletteResult.newBrushId,
-                            currentTileSet = paletteResult.selectedTileSet ?: newUiState.currentTileSet,
-                            currentTerrain = if (paletteResult.selectedTileSet != null) null else newUiState.currentTerrain,
-                            currentEditorSelection = paletteResult.selectedTileSet?.let { ts -> TileSetSelected(ts) } ?: newUiState.currentEditorSelection,
-                            currentTool = EditorTool.PENCIL, // Switch to pencil after eyedropper
-                            paletteError = paletteResult.error ?: result.error, // Prioritize palette error
-                            isRequestingNewTileSetLoad = false,
-                            isTerrainEditorFocused = false // Focus palette after eyedropper
-                        )
-                    } else if (result.error != null) {
-                        // Eyedropper had an error from CanvasViewModel
-                        newUiState = newUiState.copy(paletteError = result.error)
-                    }
-                }
-                newUiState
+        // --- 2. Conditionally Paint Previous Tile (AUTOTILE_BRUSH only) ---
+        if (currentTool == EditorTool.AUTOTILE_BRUSH &&
+            previousCoordsToUpdate != null &&
+            previousCoordsToUpdate != currentCoords // Only if different from current
+        ) {
+            val (prevX, prevY) = previousCoordsToUpdate
+            // Use mapAfterFirstPaint as input for the second paint operation
+            val secondPaintResult = canvasViewModel.paintTile(
+                tileMap = mapAfterFirstPaint,
+                activeLayerIdFromMap = mapAfterFirstPaint.activeLayerId, // Active layer from this map state
+                layerIdFromCanvas = layerIdFromCanvas, // Use the same layerId as the current paint
+                xInLayerGrid = prevX,
+                yInLayerGrid = prevY,
+                currentTool = EditorTool.AUTOTILE_BRUSH, // Ensure autotile logic
+                currentBrushId = currentState.currentBrushId, // Or TileMap.EMPTY_TILE_ID if not relevant for autotile
+                isTerrainEditorFocused = currentState.isTerrainEditorFocused, // Or false, likely not relevant for previous tile
+                currentTerrain = currentState.currentTerrain
+            )
+            mapForUi = secondPaintResult.updatedTileMap ?: mapAfterFirstPaint
+            // Prioritize error from current tile paint, then from previous.
+            if (overallError == null) {
+                overallError = secondPaintResult.error
             }
-        } ?: if (result.error != null) {
-            // If updatedTileMap is null but there's an error (e.g., trying to paint on invisible layer)
-            _uiState.update { it.copy(paletteError = result.error) }
-        } else {
+        }
 
+        // --- 3. Update lastPaintedAutotileCoords for AUTOTILE_BRUSH ---
+        // This must be done *after* using its previous value and *before* the UI update
+        // if the UI update relies on the tool state that might change (e.g. eyedropper switching to pencil)
+        if (currentTool == EditorTool.AUTOTILE_BRUSH) {
+            lastPaintedAutotileCoords = currentCoords // Assumes this property exists at class level
+        } else {
+            lastPaintedAutotileCoords = null // Assumes this property exists at class level
+        }
+
+        // --- 4. Update UI State ---
+        _uiState.update { existingUiState ->
+            var newUiState = existingUiState.copy(tileMap = mapForUi)
+
+            if (overallError != null) {
+                newUiState = newUiState.copy(paletteError = overallError)
+            } else if (firstPaintResult.error == null && overallError == null && currentTool != EditorTool.EYEDROPPER) {
+                // Clear error if current paint was successful (and no error from previous paint if applicable)
+                // and not an eyedropper action (eyedropper has its own error/success path for paletteError)
+                newUiState = newUiState.copy(paletteError = null)
+            }
+
+            // Handle eyedropper results (based on firstPaintResult of the current tile)
+            if (currentTool == EditorTool.EYEDROPPER) {
+                if (firstPaintResult.newBrushIdForEyedropper != null && firstPaintResult.newTileSetForEyedropper != null) {
+                    // Eyedropper successfully picked a tile
+                    val paletteResult = paletteViewModel.handlePaletteTileSelected(
+                        firstPaintResult.newBrushIdForEyedropper,
+                        mapForUi // Use the most up-to-date map for palette selection context
+                    )
+                    newUiState = newUiState.copy(
+                        currentBrushId = paletteResult.newBrushId,
+                        currentTileSet = paletteResult.selectedTileSet ?: newUiState.currentTileSet,
+                        currentTerrain = if (paletteResult.selectedTileSet != null) null else newUiState.currentTerrain,
+                        currentEditorSelection = paletteResult.selectedTileSet?.let { ts -> TileSetSelected(ts) } ?: newUiState.currentEditorSelection,
+                        currentTool = EditorTool.PENCIL, // Switch to pencil after eyedropper
+                        paletteError = paletteResult.error ?: overallError, // Prioritize palette error, then overall
+                        isRequestingNewTileSetLoad = false,
+                        isTerrainEditorFocused = false // Focus palette after eyedropper
+                    )
+                } else if (firstPaintResult.error != null) {
+                    // Eyedropper had an error from CanvasViewModel for the current tile
+                    newUiState = newUiState.copy(paletteError = firstPaintResult.error)
+                }
+            }
+            newUiState
         }
     }
+
 
     fun selectPaletteTile(globalTileId: Int) {
         val currentMap = _uiState.value.tileMap
         val result = paletteViewModel.handlePaletteTileSelected(globalTileId, currentMap)
+        lastPaintedAutotileCoords = null
 
         _uiState.update {
             it.copy(
@@ -204,6 +252,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
 
 
     fun handleToolbarSelectionChange(newSelection: EditorSelection) {
+        lastPaintedAutotileCoords = null
         _uiState.update { currentState ->
             var updatedState = currentState.copy(currentEditorSelection = newSelection)
             val currentMap = currentState.tileMap ?: return@update updatedState

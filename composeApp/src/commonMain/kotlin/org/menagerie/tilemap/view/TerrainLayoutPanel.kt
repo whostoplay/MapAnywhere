@@ -5,8 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,7 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path // Added import for Path
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -24,29 +25,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import org.menagerie.tilemap.model.AutotileRules
-import org.menagerie.tilemap.model.Terrain
-import org.menagerie.tilemap.model.TileSet
-import org.menagerie.tilemap.model.AutotileRulePreset // Import the moved enum
+import org.menagerie.tilemap.model.*
 
-/**
- * A Composable that displays active tiles from a Terrain's base TileSet and allows
- * users to click on sub-sections of each tile to toggle AutotileRules.
- *
- * @param terrain The Terrain object whose rules are being edited.
- * @param baseTileSet The TileSet from which the Terrain derives its tiles.
- * @param modifier Modifier for this Composable.
- * @param onToggleAutotileRule Callback invoked when a user clicks on a rule section of a tile.
- *                             It provides the localId of the tile, and the x, y (0-2) of the rule section.
- */
 @Composable
 fun TerrainLayoutPanel(
     terrain: Terrain?,
     baseTileSet: TileSet?,
-    modifier: Modifier = Modifier,
-    onToggleAutotileRule: (localTileId: Int, ruleX: Int, ruleY: Int) -> Unit
+    onToggleAutotileRule: (tileLocalId: Int, ruleX: Int, ruleY: Int) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    if (terrain == null || baseTileSet == null) {
+    if (terrain == null || baseTileSet == null || !baseTileSet.isLoaded) {
         Box(modifier = modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
             Text("Please select a Terrain and ensure its TileSet is loaded.")
         }
@@ -62,6 +50,7 @@ fun TerrainLayoutPanel(
     }
 
     val displayTileSize: Dp = 128.dp
+    val gridSpacing = 4.dp
 
     Column(modifier = modifier.fillMaxSize().padding(8.dp)) {
         Text(
@@ -72,14 +61,16 @@ fun TerrainLayoutPanel(
 
         val displayTileSizePx = with(LocalDensity.current) { displayTileSize.toPx() }
 
-        LazyRow(
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = displayTileSize + gridSpacing * 2), // Ensure space for tile + spacing
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(gridSpacing),
+            verticalArrangement = Arrangement.spacedBy(gridSpacing)
         ) {
             items(activeTerrainTiles, key = { it.localId }) { terrainTile ->
                 Box(
                     modifier = Modifier
-                        .size(displayTileSize)
+                        .size(displayTileSize) // Each item in the grid will be this size
                         .background(Color.LightGray)
                         .border(1.dp, Color.DarkGray)
                         .pointerInput(terrainTile.localId, terrain.autoTileStrategy) { // Add strategy to pointerInput key
@@ -94,7 +85,7 @@ fun TerrainLayoutPanel(
                 ) {
                     val tsImage = baseTileSet.sourceImage
                     val tsCols = baseTileSet.columns
-                    val tsRows = baseTileSet.rows // Added for consistency, though not strictly needed if totalTiles is used for check
+                    val tsRows = baseTileSet.rows
                     val tsTileW = baseTileSet.tileSize.width
                     val tsTileH = baseTileSet.tileSize.height
 
@@ -119,7 +110,7 @@ fun TerrainLayoutPanel(
                                 drawRect(Color.Magenta.copy(alpha = 0.5f))
                             }
                             // Draw rule grid on top, passing the strategy
-                            drawRuleGrid(Size(displayTileSizePx, displayTileSizePx), terrainTile.autotileRules, terrain.autoTileStrategy)
+                            drawRuleGrid(this.size, terrainTile.autotileRules, terrain.autoTileStrategy)
                         }
                     } else {
                         // Fallback if source image or tileset properties are invalid
@@ -138,7 +129,7 @@ fun TerrainLayoutPanel(
                         }
                         // Still draw the rule grid for interaction (even on fallback)
                         Canvas(modifier = Modifier.fillMaxSize()) {
-                             drawRuleGrid(Size(displayTileSizePx, displayTileSizePx), terrainTile.autotileRules, terrain.autoTileStrategy)
+                             drawRuleGrid(this.size, terrainTile.autotileRules, terrain.autoTileStrategy)
                         }
                     }
                 }
@@ -175,22 +166,15 @@ private fun DrawScope.drawRuleGrid(
                             size = Size(sectionWidth, sectionHeight)
                         )
                     }
-
-                    // Draw borders for each section
-                    drawLine(
-                        color = lineColor,
-                        start = topLeft,
-                        end = Offset(topLeft.x + sectionWidth, topLeft.y),
-                        strokeWidth = strokeWidthPx
-                    )
-                    drawLine(
-                        color = lineColor,
-                        start = topLeft,
-                        end = Offset(topLeft.x, topLeft.y + sectionHeight),
-                        strokeWidth = strokeWidthPx
-                    )
                 }
             }
+            // Draw inner grid lines
+            // Horizontal lines
+            drawLine(lineColor, Offset(0f, sectionHeight), Offset(w, sectionHeight), strokeWidthPx)
+            drawLine(lineColor, Offset(0f, 2 * sectionHeight), Offset(w, 2 * sectionHeight), strokeWidthPx)
+            // Vertical lines
+            drawLine(lineColor, Offset(sectionWidth, 0f), Offset(sectionWidth, h), strokeWidthPx)
+            drawLine(lineColor, Offset(2 * sectionWidth, 0f), Offset(2 * sectionWidth, h), strokeWidthPx)
         }
         AutotileRulePreset.MATCH_SIDES -> {
             val w3 = w / 3f
@@ -413,3 +397,4 @@ private fun AutotileRules.isRuleSet(ruleX: Int, ruleY: Int): Boolean {
         else -> false
     }
 }
+

@@ -1,13 +1,13 @@
 package org.menagerie.tilemap.view.toolbarViews
 
-import Eraser
+import Eraser // Assuming AppIcons.Filled.Eraser is related or this is for something else
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box // Added for centering icon when collapsed
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth // Added for header row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -15,8 +15,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Colorize
-import androidx.compose.material.icons.filled.Create // Pencil Icon
+import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.FormatColorFill
+import androidx.compose.material.icons.filled.Landscape // Added for AUTOTILE_BRUSH
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,19 +38,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import org.menagerie.tilemap.view.ACTION_TOOLBAR_MIN_WIDTH
 
-
-enum class EditorTool {
-    PENCIL,
-    ERASER,
-    EYEDROPPER,
-    BUCKET;
+enum class EditorTool(val label: String) { // Added label property
+    PENCIL("Pencil Tool"),
+    ERASER("Eraser Tool"),
+    EYEDROPPER("Eyedropper Tool"),
+    BUCKET("Bucket Tool"),
+    AUTOTILE_BRUSH("Autotile Brush"); // Added label
 
     val icon: ImageVector
         get() = when (this) {
             PENCIL -> Icons.Filled.Create
-            ERASER -> AppIcons.Filled.Eraser
+            ERASER -> AppIcons.Filled.Eraser // Assuming this is correctly defined
             EYEDROPPER -> Icons.Filled.Colorize
             BUCKET -> Icons.Filled.FormatColorFill
+            AUTOTILE_BRUSH -> Icons.Filled.Landscape
         }
 }
 
@@ -66,16 +68,16 @@ fun EditorActionToolbar(
     val currentOnResize by rememberUpdatedState(onResize)
 
     Row(
-        modifier = modifier // The passed modifier is applied to the Row
+        modifier = modifier
             .fillMaxHeight()
             .background(MaterialTheme.colorScheme.surfaceColorAtElevation(3.dp))
     ) {
         // Content Column (original content of the toolbar)
         Column(
             modifier = Modifier
-                .weight(1f) // Takes up available space left by the handle
+                .weight(1f)
                 .fillMaxHeight()
-                .padding(vertical = 8.dp), // Original vertical padding applied here
+                .padding(vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // Header Row
@@ -113,30 +115,14 @@ fun EditorActionToolbar(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(horizontal = 4.dp)
                 ) {
-                    ToolButton(
-                        icon = EditorTool.PENCIL.icon,
-                        label = "Pencil Tool",
-                        isSelected = currentTool == EditorTool.PENCIL,
-                        onClick = { onToolSelected(EditorTool.PENCIL) }
-                    )
-                    ToolButton(
-                        icon = EditorTool.ERASER.icon,
-                        label = "Eraser Tool",
-                        isSelected = currentTool == EditorTool.ERASER,
-                        onClick = { onToolSelected(EditorTool.ERASER) }
-                    )
-                    ToolButton(
-                        icon = EditorTool.EYEDROPPER.icon,
-                        label = "Eyedropper Tool",
-                        isSelected = currentTool == EditorTool.EYEDROPPER,
-                        onClick = { onToolSelected(EditorTool.EYEDROPPER) }
-                    )
-                    ToolButton(
-                        icon = EditorTool.BUCKET.icon,
-                        label = "Bucket Tool",
-                        isSelected = currentTool == EditorTool.BUCKET,
-                        onClick = { onToolSelected(EditorTool.BUCKET) }
-                    )
+                    EditorTool.entries.forEach { tool -> // Use entries or values()
+                        ToolButton(
+                            icon = tool.icon,
+                            label = tool.label,
+                            isSelected = currentTool == tool,
+                            onClick = { onToolSelected(tool) }
+                        )
+                    }
                 }
             } else {
                 Box(
@@ -158,21 +144,20 @@ fun EditorActionToolbar(
         Box(
             modifier = Modifier
                 .fillMaxHeight()
-                .width(8.dp) // Width of the draggable area
+                .width(8.dp)
                 .background(MaterialTheme.colorScheme.primaryContainer)
                 .pointerInput(Unit) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
                         val newWidthIncrease = dragAmount.x.toDp()
-
-                        currentOnResize(newWidthIncrease) // Pass the HORIZONTAL DRAG AMOUNT (DELTA)
+                        currentOnResize(newWidthIncrease)
                     }
                 }
         ) {
             HorizontalDivider(
                 Modifier
                     .fillMaxHeight()
-                    .width(1.dp), // Visual thickness of the handle
+                    .width(1.dp),
                 DividerDefaults.Thickness, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
             )
         }
@@ -193,7 +178,7 @@ private fun ToolButton(
             .background(
                 if (isSelected) MaterialTheme.colorScheme.primaryContainer
                 else Color.Transparent,
-                shape = MaterialTheme.shapes.medium // Slightly more rounded shape
+                shape = MaterialTheme.shapes.medium
             )
             .padding(8.dp)
     ) {

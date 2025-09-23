@@ -7,9 +7,9 @@ import org.menagerie.tilemap.model.MapLayer
 import org.menagerie.tilemap.model.Terrain
 import org.menagerie.tilemap.model.TerrainTile
 import org.menagerie.tilemap.model.TileMap
-import org.menagerie.tilemap.model.TileSet
-import org.menagerie.tilemap.model.TileShape
+import org.menagerie.tilemap.model.TileSet // Not directly used in findBestAutotileGlobalId but often nearby
 import org.menagerie.tilemap.model.composeGlobalTileId
+import org.menagerie.tilemap.model.extractLocalTileId
 import org.menagerie.tilemap.model.extractTileSetId
 import org.menagerie.tilemap.view.toolbarViews.EditorTool
 
@@ -22,6 +22,17 @@ data class CanvasMapUpdateResult(
     val newTileSetForEyedropper: TileSet? = null
 )
 
+// StrokeDirection Enum to guide autotiling for continuous strokes
+enum class StrokeDirection {
+    FROM_LEFT,
+    FROM_RIGHT,
+    FROM_TOP,
+    FROM_BOTTOM,
+    FROM_TOP_LEFT,
+    FROM_TOP_RIGHT,
+    FROM_BOTTOM_LEFT,
+    FROM_BOTTOM_RIGHT
+}
 
 class CanvasViewModel {
 
@@ -36,39 +47,69 @@ class CanvasViewModel {
         targetY: Int,
         layer: MapLayer,
         terrain: Terrain,
-        currentMap: TileMap
+        currentMap: TileMap,
+        isContinuingStroke: Boolean, // New parameter
+        strokeComesFrom: StrokeDirection? // New parameter
     ): Int? {
-        // Helper to check neighbors relative to (targetX, targetY) using currentMap state
-        fun isNeighborPartOfTerrain(dx: Int, dy: Int): Boolean {
+        // Helper function to get the actual TerrainTile of a neighbor, if it's part of the current terrain
+        fun getNeighborTerrainTileIfRelevant(dx: Int, dy: Int): TerrainTile? {
             val nx = targetX + dx
             val ny = targetY + dy
             if (nx < 0 || nx >= layer.layerGridWidth || ny < 0 || ny >= layer.layerGridHeight) {
-                return false // Out of bounds is not part of terrain
+                return null // Out of bounds
             }
-            // Use currentMap to get the layer and tile, ensuring we reflect any prior updates in this paint cycle
-            val mapLayerForCheck = currentMap.getLayerById(layer.id) ?: return false // Should ideally not happen if layer is valid
+            val mapLayerForCheck = currentMap.getLayerById(layer.id) ?: return null
             val neighborGlobalId = mapLayerForCheck.getTileId(nx, ny)
 
-            if (neighborGlobalId == TileMap.EMPTY_TILE_ID) return false
+            if (neighborGlobalId == TileMap.EMPTY_TILE_ID) return null
 
             val neighborTileSetId = extractTileSetId(neighborGlobalId)
-            return neighborTileSetId == terrain.baseTileSetId
+            if (neighborTileSetId != terrain.baseTileSetId) return null // Not part of the same base tileset
+
+            val neighborLocalId = extractLocalTileId(neighborGlobalId)
+            val terrainTile = terrain.terrainTiles[neighborLocalId]
+            return if (terrainTile?.isActive == true) terrainTile else null
+        }
+
+        // 1. Determine base ideal rules by seeing what connections existing neighbors offer
+        var idealTopLeft = getNeighborTerrainTileIfRelevant(-1, -1)?.autotileRules?.bottomRight ?: false
+        var idealTop = getNeighborTerrainTileIfRelevant(0, -1)?.autotileRules?.bottom ?: false
+        var idealTopRight = getNeighborTerrainTileIfRelevant(1, -1)?.autotileRules?.bottomLeft ?: false
+        var idealLeft = getNeighborTerrainTileIfRelevant(-1, 0)?.autotileRules?.right ?: false
+        val idealCenter = true // The tile being placed always wants its own center to be true for matching purposes
+        var idealRight = getNeighborTerrainTileIfRelevant(1, 0)?.autotileRules?.left ?: false
+        var idealBottomLeft = getNeighborTerrainTileIfRelevant(-1, 1)?.autotileRules?.topRight ?: false
+        var idealBottom = getNeighborTerrainTileIfRelevant(0, 1)?.autotileRules?.top ?: false
+        var idealBottomRight = getNeighborTerrainTileIfRelevant(1, 1)?.autotileRules?.topLeft ?: false
+
+        // 2. If continuing a stroke, forcefully set the ideal rule for the incoming connection side to true
+        if (isContinuingStroke && strokeComesFrom != null) {
+            when (strokeComesFrom) {
+                StrokeDirection.FROM_LEFT -> idealLeft = true
+                StrokeDirection.FROM_RIGHT -> idealRight = true
+                StrokeDirection.FROM_TOP -> idealTop = true
+                StrokeDirection.FROM_BOTTOM -> idealBottom = true
+                StrokeDirection.FROM_TOP_LEFT -> idealTopLeft = true
+                StrokeDirection.FROM_TOP_RIGHT -> idealTopRight = true
+                StrokeDirection.FROM_BOTTOM_LEFT -> idealBottomLeft = true
+                StrokeDirection.FROM_BOTTOM_RIGHT -> idealBottomRight = true
+            }
         }
 
         val idealRules = AutotileRules(
-            topLeft = isNeighborPartOfTerrain(-1, -1),
-            top = isNeighborPartOfTerrain(0, -1),
-            topRight = isNeighborPartOfTerrain(1, -1),
-            left = isNeighborPartOfTerrain(-1, 0),
-            center = true, // The tile being placed is always considered part of its own terrain match
-            right = isNeighborPartOfTerrain(1, 0),
-            bottomLeft = isNeighborPartOfTerrain(-1, 1),
-            bottom = isNeighborPartOfTerrain(0, 1),
-            bottomRight = isNeighborPartOfTerrain(1, 1)
+            topLeft = idealTopLeft,
+            top = idealTop,
+            topRight = idealTopRight,
+            left = idealLeft,
+            center = idealCenter,
+            right = idealRight,
+            bottomLeft = idealBottomLeft,
+            bottom = idealBottom,
+            bottomRight = idealBottomRight
         )
 
         var bestMatchTile: TerrainTile? = null
-        var maxScore = 0
+        var maxScore = -1 // Initialize to -1 to ensure any match is better
         val activeTerrainTiles = terrain.terrainTiles.values.filter { it.isActive }
 
         if (activeTerrainTiles.isEmpty()) {
@@ -79,68 +120,64 @@ class CanvasViewModel {
             var currentScore = 0
             val rules = terrainTile.autotileRules
 
-            // Always check center if the terrain tile cares about it (most do)
-            if (rules.center == idealRules.center) currentScore++ // Center always ideal=true
+            if (rules.center != idealRules.center && terrain.autoTileStrategy != AutotileRulePreset.MATCH_NONE) {
+                 // For strategies other than MATCH_NONE, if the tile's center rule doesn't match the ideal (which is true),
+                 // it means rules.center is false. Such tiles are usually not considered for primary autotiling.
+                continue
+            }
+            if (rules.center) currentScore++ // Score for center match
+
 
             when (terrain.autoTileStrategy) {
-                AutotileRulePreset.MATCH_BOTH -> {
-                    if (rules.topLeft == idealRules.topLeft) currentScore++
-                    if (rules.top == idealRules.top) currentScore++
-                    if (rules.topRight == idealRules.topRight) currentScore++
-                    if (rules.left == idealRules.left) currentScore++
-                    if (rules.right == idealRules.right) currentScore++
-                    if (rules.bottomLeft == idealRules.bottomLeft) currentScore++
-                    if (rules.bottom == idealRules.bottom) currentScore++
-                    if (rules.bottomRight == idealRules.bottomRight) currentScore++
-                }
-                AutotileRulePreset.MATCH_SIDES -> {
-                    if (rules.top == idealRules.top) currentScore++
-                    if (rules.left == idealRules.left) currentScore++
-                    if (rules.right == idealRules.right) currentScore++
-                    if (rules.bottom == idealRules.bottom) currentScore++
-                }
-                AutotileRulePreset.MATCH_CORNERS -> {
-                    if (rules.topLeft == idealRules.topLeft) currentScore++
-                    if (rules.topRight == idealRules.topRight) currentScore++
-                    if (rules.bottomLeft == idealRules.bottomLeft) currentScore++
-                    if (rules.bottomRight == idealRules.bottomRight) currentScore++
+                AutotileRulePreset.MATCH_BOTH, AutotileRulePreset.MATCH_SIDES, AutotileRulePreset.MATCH_CORNERS -> {
+                    val checkSides = terrain.autoTileStrategy == AutotileRulePreset.MATCH_SIDES || terrain.autoTileStrategy == AutotileRulePreset.MATCH_BOTH
+                    val checkCorners = terrain.autoTileStrategy == AutotileRulePreset.MATCH_CORNERS || terrain.autoTileStrategy == AutotileRulePreset.MATCH_BOTH
+
+                    if (checkSides) {
+                        if (rules.top == idealRules.top) currentScore++
+                        if (rules.left == idealRules.left) currentScore++
+                        if (rules.right == idealRules.right) currentScore++
+                        if (rules.bottom == idealRules.bottom) currentScore++
+                    }
+                    if (checkCorners) {
+                        if (rules.topLeft == idealRules.topLeft) currentScore++
+                        if (rules.topRight == idealRules.topRight) currentScore++
+                        if (rules.bottomLeft == idealRules.bottomLeft) currentScore++
+                        if (rules.bottomRight == idealRules.bottomRight) currentScore++
+                    }
                 }
                 AutotileRulePreset.MATCH_NONE -> {
-                    // For MATCH_NONE, if center matches, that's enough for a basic score.
-                    // The selection logic below will handle picking the first one.
-                    if (rules.center) currentScore = 1
+                    // For MATCH_NONE, the score is primarily based on the center match.
+                    // If rules.center was true, currentScore is already 1.
+                    // If rules.center was false, we wouldn't typically reach here unless we change the continue logic.
+                    // If we did allow rules.center = false tiles here, they would have currentScore = 0.
+                    // The original logic `if (rules.center) currentScore = 1` can be achieved by the `if (rules.center) currentScore++`
                 }
             }
 
             if (currentScore > maxScore) {
                 maxScore = currentScore
                 bestMatchTile = terrainTile
-            } else if (currentScore == maxScore && bestMatchTile == null) {
-                // If multiple tiles have score 0 initially, or for MATCH_NONE tie-breaking.
-                if (terrain.autoTileStrategy == AutotileRulePreset.MATCH_NONE && rules.center) {
+            } else if (currentScore == maxScore) {
+                if (bestMatchTile == null) {
                     bestMatchTile = terrainTile
-                    maxScore = 1 // Ensure it gets picked if no other scores are higher
-                } else if (maxScore == 0 && currentScore == 0) {
-                    bestMatchTile = terrainTile // Pick first for score 0 if nothing better
+                } else if (terrain.autoTileStrategy == AutotileRulePreset.MATCH_NONE) {
+                    if (!bestMatchTile.autotileRules.center && rules.center) {
+                        bestMatchTile = terrainTile // Prefer center=true tiles in MATCH_NONE if scores are tied
+                    }
                 }
             }
         }
 
-        // Specific handling for MATCH_NONE if no tile was scored/selected above,
-        // or to ensure it always picks *something* if active tiles exist.
-        if (terrain.autoTileStrategy == AutotileRulePreset.MATCH_NONE) {
-            val preferredTile = activeTerrainTiles.firstOrNull { it.autotileRules.center }
-            if (preferredTile != null) {
-                bestMatchTile = preferredTile
-                maxScore = 1 // Ensure it's considered a match
-            } else if (activeTerrainTiles.isNotEmpty()) {
-                bestMatchTile = activeTerrainTiles.first() // Fallback to the very first active tile
-                maxScore = 1 // Consider it a match
-            }
+        if (terrain.autoTileStrategy == AutotileRulePreset.MATCH_NONE && maxScore <= 0 && activeTerrainTiles.isNotEmpty()) {
+             // If MATCH_NONE and no tile scored positively (e.g. no center=true tile matched an ideal center=true)
+             // or if maxScore is 0 (e.g. a center=false tile considered).
+            bestMatchTile = activeTerrainTiles.firstOrNull { it.autotileRules.center } ?: activeTerrainTiles.first()
+            maxScore = 1 // Consider it a match
         }
 
 
-        return if (maxScore > 0 && bestMatchTile != null) {
+        return if (maxScore >= 0 && bestMatchTile != null) {
             composeGlobalTileId(terrain.baseTileSetId, bestMatchTile!!.localId)
         } else {
             null // No suitable tile found
@@ -157,7 +194,10 @@ class CanvasViewModel {
         currentTool: EditorTool,
         currentBrushId: Int,
         isTerrainEditorFocused: Boolean,
-        currentTerrain: Terrain?
+        currentTerrain: Terrain?,
+        // New parameters for stroke continuation, with defaults for calls not related to autotile strokes
+        isContinuingStroke: Boolean = false,
+        strokeComesFrom: StrokeDirection? = null
     ): CanvasMapUpdateResult {
 
         if (currentTool != EditorTool.AUTOTILE_BRUSH && isTerrainEditorFocused && currentTerrain != null) {
@@ -175,8 +215,7 @@ class CanvasViewModel {
         if (currentTool == EditorTool.EYEDROPPER && !activeLayer.isVisible) {
             return CanvasMapUpdateResult(null, error = "Cannot pick from an invisible layer.")
         }
-        // Autotiling on an invisible layer is allowed by this logic, as re-evaluation might be desired.
-        // If it should be disallowed, add a check here for AUTOTILE_BRUSH.
+
 
         var updatedMapInstance = tileMap
         var newBrushForEyedrop: Int? = null
@@ -187,7 +226,7 @@ class CanvasViewModel {
                 if (currentTerrain == null) {
                     return CanvasMapUpdateResult(null, error = "Autotile brush selected, but no terrain is active.")
                 }
-                 if (!activeLayer.isVisible ) { // Disallow autotiling on invisible layer explicitly
+                 if (!activeLayer.isVisible ) { 
                     return CanvasMapUpdateResult(null, error = "Cannot autotile on an invisible layer.")
                 }
 
@@ -196,21 +235,19 @@ class CanvasViewModel {
                     targetY = yInLayerGrid,
                     layer = activeLayer,
                     terrain = currentTerrain,
-                    currentMap = tileMap // Pass the current state of the map
+                    currentMap = tileMap,
+                    isContinuingStroke = isContinuingStroke, // Pass through
+                    strokeComesFrom = strokeComesFrom      // Pass through
                 )
 
                 if (newGlobalId != null) {
                     if (activeLayer.getTileId(xInLayerGrid, yInLayerGrid) != newGlobalId) {
                         updatedMapInstance = tileMap.withTileAt(activeLayer.id, xInLayerGrid, yInLayerGrid, newGlobalId)
                     } else {
-                        // No change needed, tile is already correct
-                        return CanvasMapUpdateResult(tileMap) // Return original map
+                        return CanvasMapUpdateResult(tileMap) 
                     }
                 } else {
-                    // No suitable tile found or maxScore is 0, do nothing to this tile specifically.
-                    // If the intention is to clear the tile if no autotile matches, that's different logic.
-                    // For now, "do nothing" means the existing tile remains if no autotile rule applies.
-                    return CanvasMapUpdateResult(tileMap) // Return original map
+                    return CanvasMapUpdateResult(tileMap) 
                 }
             }
             EditorTool.PENCIL -> {
@@ -221,7 +258,7 @@ class CanvasViewModel {
                          return CanvasMapUpdateResult(tileMap)
                     }
                 } else {
-                     return CanvasMapUpdateResult(tileMap) // Painting with empty tile, no change
+                     return CanvasMapUpdateResult(tileMap) 
                 }
             }
             EditorTool.ERASER -> {
@@ -232,7 +269,7 @@ class CanvasViewModel {
                  }
             }
             EditorTool.EYEDROPPER -> {
-                val layerToPickFrom = tileMap.getLayerById(layerIdFromCanvas) // Use layerIdFromCanvas for eyedropper
+                val layerToPickFrom = tileMap.getLayerById(layerIdFromCanvas) 
                 if (layerToPickFrom != null && layerToPickFrom.isVisible) {
                     val clickedTgId = layerToPickFrom.getTileId(xInLayerGrid, yInLayerGrid)
                     if (clickedTgId != TileMap.EMPTY_TILE_ID) {
@@ -245,9 +282,8 @@ class CanvasViewModel {
                             return CanvasMapUpdateResult(null, error = "Eyedropper: TileSet not found for tile ID $clickedTgId (extracted TileSet ID: $tsId).")
                         }
                     } else {
-                        // Picked an empty tile, could reset brush or do nothing
                          newBrushForEyedrop = TileMap.EMPTY_TILE_ID
-                         newTileSetForEyedrop = null // Or a default tileset if desired
+                         newTileSetForEyedrop = null 
                     }
                 } else {
                     return CanvasMapUpdateResult(null, error = "Cannot pick from this layer.")
@@ -255,11 +291,9 @@ class CanvasViewModel {
             }
             EditorTool.BUCKET -> {
                 val targetTileIdOnLayer = activeLayer.getTileId(xInLayerGrid, yInLayerGrid)
-                // If trying to fill with the same tile or filling empty with empty, no change
                 if (targetTileIdOnLayer == currentBrushId) {
                     return CanvasMapUpdateResult(tileMap)
                 }
-                 // If currentBrush is EMPTY_TILE_ID and target is already EMPTY_TILE_ID, no change
                 if (currentBrushId == TileMap.EMPTY_TILE_ID && targetTileIdOnLayer == TileMap.EMPTY_TILE_ID) {
                     return CanvasMapUpdateResult(tileMap)
                 }
@@ -271,16 +305,12 @@ class CanvasViewModel {
 
                 queue.add(Pair(xInLayerGrid, yInLayerGrid))
                 visited.add(Pair(xInLayerGrid, yInLayerGrid))
-
-                // Use the original tileMap state for neighbor checks during flood fill expansion
+                
                 val originalMapForFillChecks = tileMap
 
                 while (queue.isNotEmpty()) {
                     val (cx, cy) = queue.removeFirst()
-                    // Check tile against originalMapForFillChecks
                     if (originalMapForFillChecks.getLayerById(activeLayer.id)!!.getTileId(cx, cy) == targetTileIdOnLayer) {
-                        // Only add a change if the current tile ID in the *original* map is different from the brush
-                        // And also ensure it's not already the brush ID (though initial check covers this for the first tile)
                         if (originalMapForFillChecks.getLayerById(activeLayer.id)!!.getTileId(cx,cy) != currentBrushId) {
                            changes.add(Triple(cx, cy, currentBrushId))
                         }
@@ -288,34 +318,46 @@ class CanvasViewModel {
                         getNeighbors(cx, cy, activeLayer.layerGridWidth, activeLayer.layerGridHeight, activeLayer.tileShape)
                             .filterNot { visited.contains(it) }
                             .forEach { neighbor ->
-                                // Expansion check against the original targetTileIdOnLayer using originalMapForFillChecks
-                                if (originalMapForFillChecks.getLayerById(activeLayer.id)!!.getTileId(neighbor.first, neighbor.second) == targetTileIdOnLayer) {
-                                    visited.add(neighbor)
-                                    queue.add(neighbor)
-                                }
+                                visited.add(neighbor) // Mark as visited when adding to queue
+                                queue.add(neighbor)   // Add to queue for processing
                             }
                     }
                 }
                 if (changes.isNotEmpty()) {
-                    updatedMapInstance = updatedMapInstance.withTilesAt(activeLayer.id, changes)
+                    updatedMapInstance = tileMap.withTilesAt(activeLayer.id, changes)
                 } else {
-                     return CanvasMapUpdateResult(tileMap) // No actual changes made
+                    return CanvasMapUpdateResult(tileMap) // No actual changes made
                 }
             }
         }
         return CanvasMapUpdateResult(updatedMapInstance, newBrushIdForEyedropper = newBrushForEyedrop, newTileSetForEyedropper = newTileSetForEyedrop)
     }
 
-    // Helper for bucket fill, returns cardinal neighbors
-    private fun getNeighbors(x: Int, y: Int, gridWidth: Int, gridHeight: Int, shape: TileShape): List<Pair<Int, Int>> {
+    // Helper for bucket fill, adjust based on TileShape if supporting non-square
+    private fun getNeighbors(x: Int, y: Int, width: Int, height: Int, tileShape: org.menagerie.tilemap.model.TileShape): List<Pair<Int, Int>> {
         val neighbors = mutableListOf<Pair<Int, Int>>()
-        // For Square/Rectangle, cardinal neighbors
-        if (x > 0) neighbors.add(Pair(x - 1, y))
-        if (x < gridWidth - 1) neighbors.add(Pair(x + 1, y))
-        if (y > 0) neighbors.add(Pair(x, y - 1))
-        if (y < gridHeight - 1) neighbors.add(Pair(x, y + 1))
+        // Basic square neighbors
+        val potential = listOf(
+            Pair(x, y - 1), // Top
+            Pair(x, y + 1), // Bottom
+            Pair(x - 1, y), // Left
+            Pair(x + 1, y)  // Right
+        )
+        // Add diagonals if shape implies or if logic requires
+        // if (tileShape == org.menagerie.tilemap.model.TileShape.SQUARE_WITH_DIAGONALS_CONNECTIVITY) { // Example
+        //     potential.addAll(listOf(
+        //         Pair(x - 1, y - 1), // Top-Left
+        //         Pair(x + 1, y - 1), // Top-Right
+        //         Pair(x - 1, y + 1), // Bottom-Left
+        //         Pair(x + 1, y + 1)  // Bottom-Right
+        //     ))
+        // }
 
-        // TODO: Implement for other shapes like Hexagon, Isometric if needed
+        for (p in potential) {
+            if (p.first >= 0 && p.first < width && p.second >= 0 && p.second < height) {
+                neighbors.add(p)
+            }
+        }
         return neighbors
     }
 }

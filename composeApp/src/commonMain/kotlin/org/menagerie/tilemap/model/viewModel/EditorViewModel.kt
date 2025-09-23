@@ -129,15 +129,41 @@ class TileMapEditorViewModel : PlatformViewModel() {
         _uiState.update { it.copy(currentTool = tool) }
     }
 
+
     fun paintTile(layerIdFromCanvas: Int, xInLayerGrid: Int, yInLayerGrid: Int) {
         val currentState = _uiState.value
         val initialMap = currentState.tileMap ?: return
 
         val currentTool = currentState.currentTool
         val currentCoords = Pair(xInLayerGrid, yInLayerGrid)
-        // Retrieve previous autotile coordinates *before* potentially updating lastPaintedAutotileCoords
         val previousCoordsToUpdate = if (currentTool == EditorTool.AUTOTILE_BRUSH) {
-            lastPaintedAutotileCoords // Assumes this property exists at class level
+            lastPaintedAutotileCoords
+        } else {
+            null
+        }
+
+        // --- Determine stroke continuation for the CURRENT tile ---
+        val isContinuingCurrentStroke = currentTool == EditorTool.AUTOTILE_BRUSH && previousCoordsToUpdate != null && previousCoordsToUpdate != currentCoords
+        val strokeDirectionForCurrentTile: StrokeDirection? = if (isContinuingCurrentStroke) {
+            // previousCoordsToUpdate is guaranteed non-null here by isContinuingCurrentStroke logic
+            val prevX = previousCoordsToUpdate.first
+            val prevY = previousCoordsToUpdate.second
+            val currX = currentCoords.first
+            val currY = currentCoords.second
+
+            when {
+                // Diagonal checks (more specific)
+                prevX < currX && prevY < currY -> StrokeDirection.FROM_TOP_LEFT
+                prevX > currX && prevY < currY -> StrokeDirection.FROM_TOP_RIGHT
+                prevX < currX && prevY > currY -> StrokeDirection.FROM_BOTTOM_LEFT
+                prevX > currX && prevY > currY -> StrokeDirection.FROM_BOTTOM_RIGHT
+                // Straight checks
+                prevX < currX -> StrokeDirection.FROM_LEFT
+                prevX > currX -> StrokeDirection.FROM_RIGHT
+                prevY < currY -> StrokeDirection.FROM_TOP
+                prevY > currY -> StrokeDirection.FROM_BOTTOM
+                else -> null // Should not happen if previousCoordsToUpdate != currentCoords
+            }
         } else {
             null
         }
@@ -153,7 +179,10 @@ class TileMapEditorViewModel : PlatformViewModel() {
             currentTool = currentTool,
             currentBrushId = currentState.currentBrushId,
             isTerrainEditorFocused = currentState.isTerrainEditorFocused,
-            currentTerrain = currentState.currentTerrain
+            currentTerrain = currentState.currentTerrain,
+            // Pass stroke information for the current tile
+            isContinuingStroke = isContinuingCurrentStroke,
+            strokeComesFrom = strokeDirectionForCurrentTile
         )
 
         var mapAfterFirstPaint = firstPaintResult.updatedTileMap ?: initialMap
@@ -163,69 +192,64 @@ class TileMapEditorViewModel : PlatformViewModel() {
         // --- 2. Conditionally Paint Previous Tile (AUTOTILE_BRUSH only) ---
         if (currentTool == EditorTool.AUTOTILE_BRUSH &&
             previousCoordsToUpdate != null &&
-            previousCoordsToUpdate != currentCoords // Only if different from current
+            previousCoordsToUpdate != currentCoords
         ) {
             val (prevX, prevY) = previousCoordsToUpdate
-            // Use mapAfterFirstPaint as input for the second paint operation
             val secondPaintResult = canvasViewModel.paintTile(
                 tileMap = mapAfterFirstPaint,
-                activeLayerIdFromMap = mapAfterFirstPaint.activeLayerId, // Active layer from this map state
+                activeLayerIdFromMap = mapAfterFirstPaint.activeLayerId,
                 layerIdFromCanvas = layerIdFromCanvas, // Use the same layerId as the current paint
                 xInLayerGrid = prevX,
                 yInLayerGrid = prevY,
-                currentTool = EditorTool.AUTOTILE_BRUSH, // Ensure autotile logic
-                currentBrushId = currentState.currentBrushId, // Or TileMap.EMPTY_TILE_ID if not relevant for autotile
-                isTerrainEditorFocused = currentState.isTerrainEditorFocused, // Or false, likely not relevant for previous tile
-                currentTerrain = currentState.currentTerrain
+                currentTool = EditorTool.AUTOTILE_BRUSH,
+                currentBrushId = currentState.currentBrushId,
+                isTerrainEditorFocused = currentState.isTerrainEditorFocused,
+                currentTerrain = currentState.currentTerrain,
+                // Previous tile update is NOT a stroke continuation itself
+                isContinuingStroke = false,
+                strokeComesFrom = null
             )
             mapForUi = secondPaintResult.updatedTileMap ?: mapAfterFirstPaint
-            // Prioritize error from current tile paint, then from previous.
             if (overallError == null) {
                 overallError = secondPaintResult.error
             }
         }
 
         // --- 3. Update lastPaintedAutotileCoords for AUTOTILE_BRUSH ---
-        // This must be done *after* using its previous value and *before* the UI update
-        // if the UI update relies on the tool state that might change (e.g. eyedropper switching to pencil)
         if (currentTool == EditorTool.AUTOTILE_BRUSH) {
-            lastPaintedAutotileCoords = currentCoords // Assumes this property exists at class level
+            lastPaintedAutotileCoords = currentCoords
         } else {
-            lastPaintedAutotileCoords = null // Assumes this property exists at class level
+            lastPaintedAutotileCoords = null
         }
 
         // --- 4. Update UI State ---
+        // ... (rest of your UI update logic remains the same)
         _uiState.update { existingUiState ->
             var newUiState = existingUiState.copy(tileMap = mapForUi)
 
             if (overallError != null) {
                 newUiState = newUiState.copy(paletteError = overallError)
             } else if (firstPaintResult.error == null && overallError == null && currentTool != EditorTool.EYEDROPPER) {
-                // Clear error if current paint was successful (and no error from previous paint if applicable)
-                // and not an eyedropper action (eyedropper has its own error/success path for paletteError)
                 newUiState = newUiState.copy(paletteError = null)
             }
 
-            // Handle eyedropper results (based on firstPaintResult of the current tile)
             if (currentTool == EditorTool.EYEDROPPER) {
                 if (firstPaintResult.newBrushIdForEyedropper != null && firstPaintResult.newTileSetForEyedropper != null) {
-                    // Eyedropper successfully picked a tile
                     val paletteResult = paletteViewModel.handlePaletteTileSelected(
                         firstPaintResult.newBrushIdForEyedropper,
-                        mapForUi // Use the most up-to-date map for palette selection context
+                        mapForUi
                     )
                     newUiState = newUiState.copy(
                         currentBrushId = paletteResult.newBrushId,
                         currentTileSet = paletteResult.selectedTileSet ?: newUiState.currentTileSet,
                         currentTerrain = if (paletteResult.selectedTileSet != null) null else newUiState.currentTerrain,
-                        currentEditorSelection = paletteResult.selectedTileSet?.let { ts -> TileSetSelected(ts) } ?: newUiState.currentEditorSelection,
-                        currentTool = EditorTool.PENCIL, // Switch to pencil after eyedropper
-                        paletteError = paletteResult.error ?: overallError, // Prioritize palette error, then overall
+                        currentEditorSelection = paletteResult.selectedTileSet?.let { ts -> EditorSelection.TileSetSelected(ts) } ?: newUiState.currentEditorSelection,
+                        currentTool = EditorTool.PENCIL,
+                        paletteError = paletteResult.error ?: overallError,
                         isRequestingNewTileSetLoad = false,
-                        isTerrainEditorFocused = false // Focus palette after eyedropper
+                        isTerrainEditorFocused = false
                     )
                 } else if (firstPaintResult.error != null) {
-                    // Eyedropper had an error from CanvasViewModel for the current tile
                     newUiState = newUiState.copy(paletteError = firstPaintResult.error)
                 }
             }

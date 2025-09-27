@@ -86,8 +86,8 @@ fun TerrainLayoutPanel(
                     val tsImage = baseTileSet.sourceImage
                     val tsCols = baseTileSet.columns
                     val tsRows = baseTileSet.rows
-                    val tsTileW = baseTileSet.tileSize.width
-                    val tsTileH = baseTileSet.tileSize.height
+                    val tsTileW = baseTileSet.tileSize.first
+                    val tsTileH = baseTileSet.tileSize.second
 
                     if (tsImage != null && tsCols > 0 && tsRows > 0 && tsTileW > 0 && tsTileH > 0) {
                         Canvas(modifier = Modifier.fillMaxSize()) {

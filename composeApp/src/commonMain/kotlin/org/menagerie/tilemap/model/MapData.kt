@@ -1,7 +1,8 @@
 package org.menagerie.tilemap.model
 
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.unit.IntSize
+import org.menagerie.tilemap.ui.graphics.NullableImageBitmapSerializer
+import kotlinx.serialization.Serializable
 import kotlin.math.min
 
 enum class AutotileRulePreset {
@@ -54,15 +55,33 @@ enum class TileShape {
 // --- Core Data Classes ---
 
 /**
+ * Represents the entire tile map editor project.
+ * This is the top-level object that will be serialized to a project file.
+ *
+ * @property projectVersion A string indicating the version of the project file format,
+ *                          derived from the application's build version (e.g., "1.0.0").
+ *                          This helps manage compatibility with future versions of the editor.
+ * @property maps A list of [TileMap] objects that are part of this project. Each TileMap
+ *                contains its own layers, TileSets, and Terrains as currently defined.
+ */
+@Serializable
+data class MapProject(
+    val projectVersion: String = "0.0.0", // Default version
+    val maps: List<TileMap> = emptyList()
+)
+
+
+/**
  * Represents a single, unique tile definition within a TileSet.
  * @property localId The identifier for this tile unique *within its TileSet*.
  * @property image The pre-sliced ImageBitmap for this tile (optional, might be rendered on-the-fly).
  * @property properties Custom key-value data associated with this tile (e.g., "collisionType": "solid").
  */
+@Serializable
 data class Tile(
     val localId: Int,
-    val image: ImageBitmap? = null, // Optional, can be derived at render time
-    val properties: Map<String, Any> = emptyMap()
+    @Serializable(with = NullableImageBitmapSerializer::class) val image: ImageBitmap? = null,
+    val properties: Map<String, String> = emptyMap()
 )
 
 /**
@@ -77,12 +96,13 @@ data class Tile(
  * @property columns The number of tile columns in the sourceImage.
  * @property rows The number of tile rows in the sourceImage.
  */
+@Serializable
 data class TileSet(
     val id: Int,
     val name: String,
-    val tileSize: IntSize,
+    val tileSize: Pair<Int,Int>,
     val tiles: Map<Int, Tile>, // Keyed by Tile.localId
-    val sourceImage: ImageBitmap?, // Null if not loaded or if tiles are defined abstractly
+    @Serializable(with = NullableImageBitmapSerializer::class) val sourceImage: ImageBitmap? = null,
     val tileShape: TileShape, // Defines how tiles from this set are shaped
     val columns: Int,
     val rows: Int
@@ -90,9 +110,7 @@ data class TileSet(
     val totalTiles: Int get() = rows * columns
 
     val isLoaded: Boolean
-        get() = sourceImage != null && tileSize.width > 0 && tileSize.height > 0 && columns > 0 && rows > 0
-
-    fun getTileByLocalId(localId: Int): Tile? = tiles[localId]
+        get() = sourceImage != null && tileSize.first > 0 && tileSize.second > 0 && columns > 0 && rows > 0
 }
 
 /**
@@ -104,6 +122,7 @@ data class TileSet(
  * Center: if true, this specific tile is part of the terrain's core,
  *         if false, it might be a variation/decoration that doesn't trigger transitions.
  */
+@Serializable
 data class AutotileRules(
     val topLeft: Boolean = true,
     val top: Boolean = true,
@@ -116,10 +135,6 @@ data class AutotileRules(
     val bottomRight: Boolean = true
 ) {
     companion object {
-        // Default might be a solid tile, all neighbors are part of the terrain
-        val SOLID_TILE = AutotileRules()
-        // A tile that is part of the terrain but doesn't trigger transitions from its center
-        val NON_CORE_TILE = AutotileRules(center = false)
 
         val CORE_TILE = AutotileRules(
             topLeft = false,
@@ -140,6 +155,7 @@ data class AutotileRules(
  * @property autotileRules The 3x3 grid defining how this tile connects to neighbors.
  * @property isActive Determines if this tile is currently used in the terrain definition.
  */
+@Serializable
 data class TerrainTile(
     val localId: Int, // Corresponds to Tile.localId in the base TileSet
     val autotileRules: AutotileRules = AutotileRules.CORE_TILE,
@@ -156,6 +172,7 @@ data class TerrainTile(
  *                        This map defines which tiles from the base set are part of this terrain
  *                        and their autotiling behavior.
  */
+@Serializable
 data class Terrain(
     val id: Int,
     val name: String,
@@ -184,6 +201,7 @@ data class Terrain(
  * @property properties Custom key-value data associated with this layer (e.g., "parallaxFactor": 0.5).
  * @property terrainIds List of IDs for `Terrain` objects associated with this layer.
  */
+@Serializable
 data class MapLayer(
     val id: Int,
     val name: String,
@@ -197,7 +215,7 @@ data class MapLayer(
     val opacity: Float = 1.0f,
     val offsetX: Int = 0,
     val offsetY: Int = 0,
-    val properties: Map<String, Any> = emptyMap(),
+    val properties: Map<String, String> = emptyMap(),
     val terrainIds: List<Int> = emptyList() // Changed from terrains: List<Terrain>
 ) {
     init {
@@ -325,7 +343,7 @@ data class MapLayer(
         newOffsetY: Int? = null,
         newIsVisible: Boolean? = null,
         newOpacity: Float? = null,
-        newCustomProperties: Map<String, Any>? = null,
+        newCustomProperties: Map<String, String>? = null,
         newTerrainIds: List<Int>? = null // Added for modifying terrainIds
     ): MapLayer {
         return this.copy(
@@ -390,6 +408,7 @@ data class MapLayer(
  * @property nextTerrainIdCounter Counter for generating unique IDs for new Terrains.
  * @property activeLayerId The ID of the currently active/selected layer for editing. Can be null.
  */
+@Serializable
 data class TileMap(
     val mapName: String = "Untitled Map",
     val defaultNewLayerGridWidth: Int = DEFAULT_LAYER_GRID_WIDTH,
@@ -397,7 +416,7 @@ data class TileMap(
     val layers: List<MapLayer> = emptyList(),
     val tileSets: Map<Int, TileSet> = emptyMap(),
     val terrains: Map<Int, Terrain> = emptyMap(), // Added terrains
-    val properties: Map<String, Any> = emptyMap(),
+    val properties: Map<String, String> = emptyMap(),
     val nextTileSetIdCounter: Int = 0,
     val nextLayerIdCounter: Int = 0,
     val nextTerrainIdCounter: Int = 0, // Added nextTerrainIdCounter
@@ -435,39 +454,14 @@ data class TileMap(
     fun getLayerById(layerId: Int): MapLayer? = layers.find { it.id == layerId }
     fun getActiveLayer(): MapLayer? = activeLayerId?.let { getLayerById(it) }
     fun findTileSet(tileSetId: Int): TileSet? = tileSets[tileSetId]
-    fun findTerrain(terrainId: Int): Terrain? = terrains[terrainId] // Added
-
-    /** Retrieves the TileSet and Tile definition for a TGID from a specific layer\'s coordinates. */
-    fun getTileAndSetFromLayerCoordinates(layerId: Int, xInLayer: Int, yInLayer: Int): Pair<TileSet?, Tile?>? {
-        val layer = getLayerById(layerId) ?: return null
-        val globalTileId = layer.getTileId(xInLayer, yInLayer)
-        if (globalTileId == EMPTY_TILE_ID) return null
-
-        val tsId = extractTileSetId(globalTileId)
-        val localTileId = extractLocalTileId(globalTileId)
-
-        if (tsId == -1 || localTileId == -1) return null // Should not happen if TGID is valid
-
-        val tileSet = tileSets[tsId]
-        val tile = tileSet?.getTileByLocalId(localTileId)
-        return Pair(tileSet, tile)
-    }
 
     // --- Modifiers (return new TileMap instances) ---
-
     fun withActiveLayer(layerId: Int?): TileMap {
         return if (layerId == null || layers.any { it.id == layerId }) {
             this.copy(activeLayerId = layerId)
         } else {
             this
         }
-    }
-
-    fun withDefaultNewLayerGridDimensions(newGridWidth: Int, newGridHeight: Int): TileMap {
-        return this.copy(
-            defaultNewLayerGridWidth = newGridWidth.coerceAtLeast(1),
-            defaultNewLayerGridHeight = newGridHeight.coerceAtLeast(1)
-        )
     }
 
     fun withTileAt(layerId: Int, x: Int, y: Int, newGlobalTileId: Int): TileMap {
@@ -576,7 +570,7 @@ data class TileMap(
         newOffsetY: Int? = null,
         newIsVisible: Boolean? = null,
         newOpacity: Float? = null,
-        newCustomProperties: Map<String, Any>? = null,
+        newCustomProperties: Map<String, String>? = null,
         newTerrainIds: List<Int>? = null // Added for modifying terrainIds
     ): TileMap {
         val layerIndex = layers.indexOfFirst { it.id == layerId }
@@ -618,29 +612,6 @@ data class TileMap(
         return this.copy(
             tileSets = updatedTileSets.toMap(),
             nextTileSetIdCounter = maxOf(this.nextTileSetIdCounter, tileSet.id + 1)
-        )
-    }
-
-    fun withoutTileSet(tileSetId: Int): TileMap {
-        if (!tileSets.containsKey(tileSetId)) return this
-        val updatedTileSets = tileSets - tileSetId
-        // Also remove terrains that depend on this tileset
-        val updatedTerrains = terrains.filterValues { it.baseTileSetId != tileSetId }
-        val removedTerrainIds = terrains.keys - updatedTerrains.keys
-
-        val updatedLayers = layers.map { layer ->
-            val newTerrainIds = layer.terrainIds.filterNot { it in removedTerrainIds }
-            if (newTerrainIds.size != layer.terrainIds.size) {
-                layer.copy(terrainIds = newTerrainIds)
-            } else {
-                layer
-            }
-        }
-
-        return this.copy(
-            tileSets = updatedTileSets,
-            terrains = updatedTerrains,
-            layers = updatedLayers
         )
     }
 
@@ -714,23 +685,6 @@ data class TileMap(
         )
     }
 
-    fun withTerrainRemovedFromLayer(terrainId: Int, layerId: Int): TileMap {
-        val layerIndex = layers.indexOfFirst { it.id == layerId }
-        if (layerIndex == -1) return this
-
-        val targetLayer = layers[layerIndex]
-        if (!targetLayer.terrainIds.contains(terrainId)) return this // Not there
-
-        val updatedLayer = targetLayer.copy(terrainIds = targetLayer.terrainIds - terrainId)
-        val updatedLayers = layers.toMutableList().apply { this[layerIndex] = updatedLayer }
-
-        // Check if this terrain is orphaned (no longer referenced by any layer)
-        val isOrphaned = updatedLayers.none { it.terrainIds.contains(terrainId) }
-        val finalTerrains = if (isOrphaned) this.terrains - terrainId else this.terrains
-
-        return this.copy(layers = updatedLayers.toList(), terrains = finalTerrains)
-    }
-
 }
 
 // --- Extension properties for calculated canvas size ---
@@ -752,36 +706,6 @@ val TileMap.canvasPixelWidth: Int
 val TileMap.canvasPixelHeight: Int
     get() = layers.filter { it.isVisible }
         .maxOfOrNull { it.layerPixelHeight + it.offsetY }?.coerceAtLeast(1) ?: 1
-
-/**
- * Helper to check if a specific rule in the 3x3 grid is set.
- * (0,0) is topLeft, (1,0) is top, (2,0) is topRight
- * (0,1) is left,   (1,1) is center, (2,1) is right
- * (0,2) is bottomLeft, (1,2) is bottom, (2,2) is bottomRight
- */
-fun AutotileRules.isRuleSet(ruleX: Int, ruleY: Int): Boolean {
-    return when (ruleY) {
-        0 -> when (ruleX) {
-            0 -> topLeft
-            1 -> top
-            2 -> topRight
-            else -> false
-        }
-        1 -> when (ruleX) {
-            0 -> left
-            1 -> center
-            2 -> right
-            else -> false
-        }
-        2 -> when (ruleX) {
-            0 -> bottomLeft
-            1 -> bottom
-            2 -> bottomRight
-            else -> false
-        }
-        else -> false
-    }
-}
 
 /**
  * Helper to toggle a specific rule in the 3x3 grid and return new AutotileRules.

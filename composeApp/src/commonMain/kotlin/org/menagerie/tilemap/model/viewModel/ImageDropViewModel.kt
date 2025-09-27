@@ -53,7 +53,7 @@ class ImageDropViewModel {
         return TileSet(
             id = nextTileSetId,
             name = name.ifBlank { "TileSet $nextTileSetId" },
-            tileSize = IntSize(newTileWidth, newTileHeight),
+            tileSize = Pair(newTileWidth, newTileHeight),
             tiles = tilesMap.toMap(), // Use the populated map
             sourceImage = imageBitmap,
             tileShape = TileShape.SQUARE, // Default, can be changed later

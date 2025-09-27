@@ -31,14 +31,14 @@ fun TileSetPropertiesView(
         mutableStateOf(tileSet.tileShape)
     }
     // Updated: Simplified remember for squareSizeInput
-    var squareSizeInput by remember(tileSet.id, tileSet.tileSize.width) {
-        mutableStateOf(tileSet.tileSize.width.toString())
+    var squareSizeInput by remember(tileSet.id, tileSet.tileSize.first) {
+        mutableStateOf(tileSet.tileSize.first.toString())
     }
-    var tileWidthInput by remember(tileSet.id, tileSet.tileSize.width) {
-        mutableStateOf(tileSet.tileSize.width.toString())
+    var tileWidthInput by remember(tileSet.id, tileSet.tileSize.first) {
+        mutableStateOf(tileSet.tileSize.first.toString())
     }
-    var tileHeightInput by remember(tileSet.id, tileSet.tileSize.height) {
-        mutableStateOf(tileSet.tileSize.height.toString())
+    var tileHeightInput by remember(tileSet.id, tileSet.tileSize.second) {
+        mutableStateOf(tileSet.tileSize.second.toString())
     }
     var parseError by remember { mutableStateOf<String?>(null) }
     var dropdownExpanded by remember { mutableStateOf(false) }
@@ -71,9 +71,9 @@ fun TileSetPropertiesView(
     LaunchedEffect(tileSet.id, tileSet.name, tileSet.tileSize, tileSet.tileShape) {
         currentNameTfv = TextFieldValue(tileSet.name)
         selectedShape = tileSet.tileShape
-        tileWidthInput = tileSet.tileSize.width.toString()
-        tileHeightInput = tileSet.tileSize.height.toString()
-        squareSizeInput = tileSet.tileSize.width.toString() // Always update from tileSet's width
+        tileWidthInput = tileSet.tileSize.first.toString()
+        tileHeightInput = tileSet.tileSize.second.toString()
+        squareSizeInput = tileSet.tileSize.first.toString() // Always update from tileSet's width
         parseError = null
     }
 
@@ -134,7 +134,7 @@ fun TileSetPropertiesView(
                                     tileWidthInput
                                 } else {
                                     // Fallback to current tileSet's width if tileWidthInput is invalid
-                                    tileSet.tileSize.width.toString()
+                                    tileSet.tileSize.first.toString()
                                 }
                                 // Also sync tileHeightInput to squareSizeInput when switching to SQUARE
                                 tileHeightInput = squareSizeInput
@@ -248,7 +248,7 @@ fun TileSetPropertiesView(
             style = MaterialTheme.typography.bodySmall
         )
         Text(
-            "Current Tile Size: ${tileSet.tileSize.width}px x ${tileSet.tileSize.height}px (${tileSet.tileShape.name})",
+            "Current Tile Size: ${tileSet.tileSize.first}px x ${tileSet.tileSize.second}px (${tileSet.tileShape.name})",
             style = MaterialTheme.typography.bodySmall
         )
     }

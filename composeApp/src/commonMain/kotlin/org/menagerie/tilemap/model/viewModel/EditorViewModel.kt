@@ -14,6 +14,7 @@ import org.menagerie.tilemap.model.DEFAULT_LAYER_GRID_WIDTH
 import org.menagerie.tilemap.model.EditorSelection
 import org.menagerie.tilemap.model.EditorSelection.*
 import org.menagerie.tilemap.model.LayerProperties
+import org.menagerie.tilemap.model.MapProject
 import org.menagerie.tilemap.view.toolbarViews.EditorTool // Assuming this path
 import org.menagerie.tilemap.view.HierarchyItemType
 // Import the PropertyUpdateAction defined by the user
@@ -21,6 +22,8 @@ import org.menagerie.tilemap.model.PropertyUpdateAction
 import org.menagerie.tilemap.model.Terrain
 import org.menagerie.tilemap.model.TileMap
 import org.menagerie.tilemap.model.TileSet
+import org.menagerie.tilemap.util.loadProject
+import org.menagerie.tilemap.util.saveProject
 
 
 // ViewModel specific defaults
@@ -43,6 +46,7 @@ data class TerrainBaseTileSetChangeRequestState(
 )
 
 data class TileMapEditorUiState(
+    val currentProject: MapProject? = null,
     val tileMap: TileMap? = null,
     val currentTool: EditorTool = EditorTool.PENCIL,
     val currentBrushId: Int = TileMap.Companion.EMPTY_TILE_ID,
@@ -78,26 +82,97 @@ class TileMapEditorViewModel : PlatformViewModel() {
 
 
     init {
-        createNewTileMap()
+        createNewProject()
     }
+
+    fun createNewProject(
+        initialDefaultLayerGridWidth: Int = DEFAULT_LAYER_GRID_WIDTH,
+        initialDefaultLayerGridHeight: Int = DEFAULT_LAYER_GRID_HEIGHT
+    ) {
+        lastPaintedAutotileCoords = null // Reset this, similar to createNewTileMap
+
+        // 1. Create the first TileMap for the project
+        val firstMap = TileMap.Companion.createEmpty(
+            mapName = "Untitled Map", // You might want to change this default name later
+            initialDefaultNewLayerGridWidth = initialDefaultLayerGridWidth,
+            initialDefaultNewLayerGridHeight = initialDefaultLayerGridHeight
+        )
+
+        // 2. Create the MapProject
+        val newProject = MapProject(
+            // TODO: Determine how to set projectVersion, e.g., from a build config or constant
+            projectVersion = "0.0.1", // Placeholder version
+            maps = listOf(firstMap)
+        )
+
+        // 3. Update the UI State
+        val mapRootId =
+            "map_root" // Consistent with what createNewTileMap used for activeHierarchyItemId
+        _uiState.update {
+            val needsTileset = firstMap.tileSets.isEmpty() && firstMap.terrains.isEmpty()
+            it.copy(
+                currentProject = newProject,       // Set the new project
+                tileMap = firstMap,                // Set the first map as the active tileMap
+                currentEditorSelection = MapSelected(firstMap), // Update selection
+                activeHierarchyItemId = mapRootId,
+                currentTileSet = null,
+                currentTerrain = null,
+                currentBrushId = TileMap.Companion.EMPTY_TILE_ID,
+                isRequestingNewTileSetLoad = needsTileset, // Logic from createNewTileMap
+                paletteError = null,
+                transientPaletteSuccessMessage = null,
+                isTerrainEditorFocused = false,
+                newTerrainRequest = null
+            )
+        }
+    }
+
 
     private fun createNewTileMap(
         initialDefaultLayerGridWidth: Int = DEFAULT_LAYER_GRID_WIDTH,
         initialDefaultLayerGridHeight: Int = DEFAULT_LAYER_GRID_HEIGHT
     ) {
-        lastPaintedAutotileCoords = null
+        val currentProject = _uiState.value.currentProject
+        if (currentProject == null) {
+            // TODO: Handle error: Cannot create a new map without an existing project.
+            // This might involve showing an error message to the user or logging.
+            // For now, we can just return, or perhaps call createNewProject() if that's desired.
+            // Let's assume createNewProject() has been called and a project exists.
+            // If not, this function might be called at an inappropriate time.
+            // Consider if it should create a project if one doesn't exist,
+            // though that might deviate from "adding to existing project".
+            // For this step, we'll return if no project, assuming this is an exceptional case.
+            println("Error: Attempted to create a new TileMap but no project exists.")
+            return
+        }
+
+        lastPaintedAutotileCoords = null // Reset as before
+
+        // Create the new TileMap
         val newMap = TileMap.Companion.createEmpty(
+            // TODO: Consider unique map names, e.g., "Untitled Map ${currentProject.maps.size + 1}"
             mapName = "Untitled Map",
             initialDefaultNewLayerGridWidth = initialDefaultLayerGridWidth,
             initialDefaultNewLayerGridHeight = initialDefaultLayerGridHeight
         )
+
+        // Add the new map to the project
+        val updatedMaps = currentProject.maps + newMap
+        val updatedProject = currentProject.copy(maps = updatedMaps)
+
+        // TODO: Review activeHierarchyItemId. If "map_root" refers to the project level,
+        // selecting a new map might need a more specific ID for hierarchy UIs,
+        // e.g., an ID derived from the newMap itself if it had one, or its index.
+        // For now, using "map_root" as in the original function for consistency.
         val mapRootId = "map_root"
+
         _uiState.update {
             val needsTileset = newMap.tileSets.isEmpty() && newMap.terrains.isEmpty()
             it.copy(
-                tileMap = newMap,
-                currentEditorSelection = MapSelected(newMap),
-                activeHierarchyItemId = mapRootId,
+                currentProject = updatedProject, // Update the project in the state
+                tileMap = newMap,                // Set the new map as the active one
+                currentEditorSelection = MapSelected(newMap), // Select the new map
+                activeHierarchyItemId = mapRootId, // Keep as per original, review if needed for multi-map UI
                 currentTileSet = null,
                 currentTerrain = null,
                 currentBrushId = TileMap.Companion.EMPTY_TILE_ID,
@@ -105,10 +180,11 @@ class TileMapEditorViewModel : PlatformViewModel() {
                 paletteError = null,
                 transientPaletteSuccessMessage = null,
                 isTerrainEditorFocused = false,
-                newTerrainRequest = null // Ensure it's null on new map creation
+                newTerrainRequest = null
             )
         }
     }
+
 
 // In TileMapEditorViewModel.kt
 
@@ -143,7 +219,8 @@ class TileMapEditorViewModel : PlatformViewModel() {
         }
 
         // --- Determine stroke continuation for the CURRENT tile ---
-        val isContinuingCurrentStroke = currentTool == EditorTool.AUTOTILE_BRUSH && previousCoordsToUpdate != null && previousCoordsToUpdate != currentCoords
+        val isContinuingCurrentStroke =
+            currentTool == EditorTool.AUTOTILE_BRUSH && previousCoordsToUpdate != null && previousCoordsToUpdate != currentCoords
         val strokeDirectionForCurrentTile: StrokeDirection? = if (isContinuingCurrentStroke) {
             // previousCoordsToUpdate is guaranteed non-null here by isContinuingCurrentStroke logic
             val prevX = previousCoordsToUpdate.first
@@ -229,7 +306,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
 
             if (overallError != null) {
                 newUiState = newUiState.copy(paletteError = overallError)
-            } else if (firstPaintResult.error == null && overallError == null && currentTool != EditorTool.EYEDROPPER) {
+            } else if (firstPaintResult.error == null && currentTool != EditorTool.EYEDROPPER) {
                 newUiState = newUiState.copy(paletteError = null)
             }
 
@@ -243,7 +320,11 @@ class TileMapEditorViewModel : PlatformViewModel() {
                         currentBrushId = paletteResult.newBrushId,
                         currentTileSet = paletteResult.selectedTileSet ?: newUiState.currentTileSet,
                         currentTerrain = if (paletteResult.selectedTileSet != null) null else newUiState.currentTerrain,
-                        currentEditorSelection = paletteResult.selectedTileSet?.let { ts -> EditorSelection.TileSetSelected(ts) } ?: newUiState.currentEditorSelection,
+                        currentEditorSelection = paletteResult.selectedTileSet?.let { ts ->
+                            EditorSelection.TileSetSelected(
+                                ts
+                            )
+                        } ?: newUiState.currentEditorSelection,
                         currentTool = EditorTool.PENCIL,
                         paletteError = paletteResult.error ?: overallError,
                         isRequestingNewTileSetLoad = false,
@@ -286,7 +367,8 @@ class TileMapEditorViewModel : PlatformViewModel() {
 
             when (newSelection) {
                 is TileSetSelected -> {
-                    val paletteResult = paletteViewModel.handlePaletteTabSelected(newSelection.tileset)
+                    val paletteResult =
+                        paletteViewModel.handlePaletteTabSelected(newSelection.tileset)
                     newActiveHierarchyItemId = "tileset_${paletteResult.activeTileSet.id}"
                     updatedState = updatedState.copy(
                         currentTileSet = paletteResult.activeTileSet,
@@ -298,6 +380,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
                         isTerrainEditorFocused = false // Explicitly selecting a tileset focuses palette
                     )
                 }
+
                 is LayerSelected -> {
                     val layerProperties = newSelection.layer
                     newActiveHierarchyItemId = "layer_${layerProperties.layerId}"
@@ -317,13 +400,18 @@ class TileMapEditorViewModel : PlatformViewModel() {
                         // If terrain editor was focused, check if currentTerrain is valid for this new layer
                         if (newIsTerrainEditorFocused) {
                             val currentTerrain = updatedState.currentTerrain
-                            if (currentTerrain != null && !mapLayer.terrainIds.contains(currentTerrain.id)) {
-                                updatedState = updatedState.copy(currentTerrain = null) // Terrain not on this layer
+                            if (currentTerrain != null && !mapLayer.terrainIds.contains(
+                                    currentTerrain.id
+                                )
+                            ) {
+                                updatedState =
+                                    updatedState.copy(currentTerrain = null) // Terrain not on this layer
                                 // Keep terrain editor focused? Or switch to palette? For now, keep. User must pick another terrain or toggle.
                             }
                         }
                     }
                 }
+
                 is MapSelected -> {
                     newActiveHierarchyItemId = "map_root"
                     // If terrain editor was focused, clear currentTerrain as it's layer-specific
@@ -332,9 +420,11 @@ class TileMapEditorViewModel : PlatformViewModel() {
                         // Keep terrain editor focused? Or switch to palette? For now, keep.
                     }
                 }
+
                 is TileInstanceSelected -> {
                     // Placeholder for future logic
                 }
+
                 is TerrainSelected -> {
                     val terrain = currentMap.terrains[newSelection.terrainId]
                     val parentLayer = currentMap.getLayerById(newSelection.layerId)
@@ -350,14 +440,17 @@ class TileMapEditorViewModel : PlatformViewModel() {
                             tileMapUpdate = tileMapUpdate.withActiveLayer(parentLayer.id)
                         }
                     } else {
-                        val fallbackSelection = parentLayer?.let { LayerSelected(
-                            LayerProperties(
-                                it.name,
-                                it.isVisible,
-                                it.id
+                        val fallbackSelection = parentLayer?.let {
+                            LayerSelected(
+                                LayerProperties(
+                                    it.name,
+                                    it.isVisible,
+                                    it.id
+                                )
                             )
-                        ) } ?: MapSelected(currentMap)
-                        newActiveHierarchyItemId = parentLayer?.let { "layer_${it.id}" } ?: "map_root"
+                        } ?: MapSelected(currentMap)
+                        newActiveHierarchyItemId =
+                            parentLayer?.let { "layer_${it.id}" } ?: "map_root"
                         updatedState = updatedState.copy(
                             currentEditorSelection = fallbackSelection,
                             currentTerrain = null, // Fallback, clear terrain
@@ -393,11 +486,13 @@ class TileMapEditorViewModel : PlatformViewModel() {
             it.copy(
                 tileMap = result.updatedTileMap,
                 currentEditorSelection = result.updatedEditorSelection ?: it.currentEditorSelection,
-                activeHierarchyItemId = result.updatedActiveHierarchyItemId ?: it.activeHierarchyItemId,
+                activeHierarchyItemId = result.updatedActiveHierarchyItemId
+                    ?: it.activeHierarchyItemId,
                 currentTileSet = result.updatedCurrentTileSet ?: it.currentTileSet,
                 currentTerrain = result.updatedCurrentTerrain ?: it.currentTerrain,
                 newTileSetAssumedWidth = result.newTileSetAssumedWidth ?: it.newTileSetAssumedWidth,
-                newTileSetAssumedHeight = result.newTileSetAssumedHeight ?: it.newTileSetAssumedHeight,
+                newTileSetAssumedHeight = result.newTileSetAssumedHeight
+                    ?: it.newTileSetAssumedHeight,
                 isTerrainEditorFocused = when (action) {
                     is PropertyUpdateAction.UpdateTileSetName, is PropertyUpdateAction.UpdateTileSetDimensions -> false
                     is PropertyUpdateAction.UpdateTerrainName -> true
@@ -465,7 +560,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
                     )
                 )
                 newActiveHierarchyItemId = "layer_${newlyActiveLayer.id}"
-            } else if (updatedMap.layers.isNotEmpty()){
+            } else if (updatedMap.layers.isNotEmpty()) {
                 val firstLayer = updatedMap.layers.first()
                 updatedMap = updatedMap.withActiveLayer(firstLayer.id)
                 newSelection = LayerSelected(
@@ -482,8 +577,15 @@ class TileMapEditorViewModel : PlatformViewModel() {
             // If the deleted layer contained the focused terrain, clear terrain focus
             if (newCurrentTerrain == null && currentState.currentTerrain != null && (currentState.currentEditorSelection as? TerrainSelected)?.layerId == layerId) {
                 if (updatedMap.activeLayerId != null) {
-                    val activeL = updatedMap.getActiveLayer()!! // Should not be null if activeLayerId is not null
-                    newSelection = LayerSelected(LayerProperties(name = activeL.name, isVisible = activeL.isVisible, layerId = activeL.id))
+                    val activeL =
+                        updatedMap.getActiveLayer()!! // Should not be null if activeLayerId is not null
+                    newSelection = LayerSelected(
+                        LayerProperties(
+                            name = activeL.name,
+                            isVisible = activeL.isVisible,
+                            layerId = activeL.id
+                        )
+                    )
                     newActiveHierarchyItemId = "layer_${activeL.id}"
                 } else {
                     newSelection = MapSelected(updatedMap)
@@ -535,7 +637,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
                     name = name,
                     assumedTileWidth = currentState.newTileSetAssumedWidth.coerceAtLeast(1),
                     assumedTileHeight = currentState.newTileSetAssumedHeight.coerceAtLeast(1),
-                    nextTileSetId =  currentMap.nextTileSetIdCounter
+                    nextTileSetId = currentMap.nextTileSetIdCounter
                 )
 
                 val updatedMap = currentMap.withTileSet(newTileSet)
@@ -556,7 +658,9 @@ class TileMapEditorViewModel : PlatformViewModel() {
                     newTerrainRequest = null // Clear pending terrain request
                 )
             } catch (e: IllegalArgumentException) {
-                currentState.copy(paletteError = e.message ?: "Failed to process image for TileSet.")
+                currentState.copy(
+                    paletteError = e.message ?: "Failed to process image for TileSet."
+                )
             }
         }
     }
@@ -579,7 +683,15 @@ class TileMapEditorViewModel : PlatformViewModel() {
     }
 
     fun requestNewTileSetLoad() {
-        _uiState.update { it.copy(isRequestingNewTileSetLoad = true, paletteError = null, transientPaletteSuccessMessage = null, isTerrainEditorFocused = false, newTerrainRequest = null) }
+        _uiState.update {
+            it.copy(
+                isRequestingNewTileSetLoad = true,
+                paletteError = null,
+                transientPaletteSuccessMessage = null,
+                isTerrainEditorFocused = false,
+                newTerrainRequest = null
+            )
+        }
     }
 
     fun setPaletteError(message: String?) {
@@ -603,7 +715,8 @@ class TileMapEditorViewModel : PlatformViewModel() {
             var newCurrentTileSet = currentState.currentTileSet
             var newCurrentBrushId = currentState.currentBrushId
             var newCurrentTerrain = currentState.currentTerrain // Preserve by default
-            var newIsTerrainEditorFocused = currentState.isTerrainEditorFocused // Preserve by default
+            var newIsTerrainEditorFocused =
+                currentState.isTerrainEditorFocused // Preserve by default
 
             when (hierarchyResult.newEditorSelection) {
                 is TileSetSelected -> {
@@ -614,11 +727,14 @@ class TileMapEditorViewModel : PlatformViewModel() {
                     newCurrentTerrain = null
                     newIsTerrainEditorFocused = false
                 }
+
                 is TerrainSelected -> {
-                    newCurrentTerrain = currentMap.terrains[hierarchyResult.newEditorSelection.terrainId]
+                    newCurrentTerrain =
+                        currentMap.terrains[hierarchyResult.newEditorSelection.terrainId]
                     // currentTileSet and currentBrushId are preserved for when user switches back
                     newIsTerrainEditorFocused = true
                 }
+
                 is LayerSelected -> {
                     val selectedLayerId = hierarchyResult.newEditorSelection.layer.layerId
                     val selectedLayer = currentMap.getLayerById(selectedLayerId)
@@ -634,7 +750,8 @@ class TileMapEditorViewModel : PlatformViewModel() {
                                 newCurrentTileSet = pr.activeTileSet
                                 newCurrentBrushId = pr.newBrushId
                             }
-                            newIsTerrainEditorFocused = false // Switch to palette if terrain became invalid
+                            newIsTerrainEditorFocused =
+                                false // Switch to palette if terrain became invalid
                         }
                         // Else, terrain is still valid for this layer, so keep terrain editor focus
                     } else if (newIsTerrainEditorFocused && newCurrentTerrain == null) {
@@ -643,6 +760,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
                     }
                     // If not in terrain editor focus, newCurrentTileSet & newCurrentBrushId are preserved from currentState.
                 }
+
                 is MapSelected -> {
                     if (newIsTerrainEditorFocused) {
                         newCurrentTerrain = null // Terrains are layer-specific for editing focus
@@ -658,8 +776,13 @@ class TileMapEditorViewModel : PlatformViewModel() {
                     }
                     // If not in terrain editor focus, newCurrentTileSet & newCurrentBrushId are preserved.
                 }
-                is TileInstanceSelected -> {TODO()}
-                null -> { /* No change to selection, likely an error reported by hierarchyResult.error */ }
+
+                is TileInstanceSelected -> {
+                    TODO()
+                }
+
+                null -> { /* No change to selection, likely an error reported by hierarchyResult.error */
+                }
 
             }
 
@@ -673,9 +796,11 @@ class TileMapEditorViewModel : PlatformViewModel() {
 
 
             currentState.copy(
-                tileMap = hierarchyResult.updatedTileMap ?: currentMap, // Use updated map if hierarchy changed it
+                tileMap = hierarchyResult.updatedTileMap
+                    ?: currentMap, // Use updated map if hierarchy changed it
                 activeHierarchyItemId = hierarchyResult.newActiveHierarchyItemId,
-                currentEditorSelection = hierarchyResult.newEditorSelection ?: currentState.currentEditorSelection,
+                currentEditorSelection = hierarchyResult.newEditorSelection
+                    ?: currentState.currentEditorSelection,
                 currentTerrain = newCurrentTerrain,
                 currentTileSet = newCurrentTileSet,
                 currentBrushId = newCurrentBrushId,
@@ -740,6 +865,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
                         newTerrainRequest = null // Ensure any pending request is cleared
                     )
                 }
+
                 currentMap.tileSets.size == 1 -> {
                     // Only one tileset, use it directly
                     val baseTileSetId = currentMap.tileSets.values.first().id
@@ -760,7 +886,8 @@ class TileMapEditorViewModel : PlatformViewModel() {
                     val layerNodeId = "layer_${layerId}"
                     var finalExpandedIds = currentState.expandedHierarchyItemIds
                     if (!finalExpandedIds.contains(layerNodeId)) {
-                        finalExpandedIds = hierarchyViewModel.handleToggleExpansion(finalExpandedIds, layerNodeId)
+                        finalExpandedIds =
+                            hierarchyViewModel.handleToggleExpansion(finalExpandedIds, layerNodeId)
                     }
 
                     currentState.copy(
@@ -774,6 +901,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
                         newTerrainRequest = null // Clear request as it's handled
                     )
                 }
+
                 else -> {
                     // Multiple tilesets, request user selection
                     currentState.copy(
@@ -793,7 +921,8 @@ class TileMapEditorViewModel : PlatformViewModel() {
     fun deleteTerrain(terrainId: Int) {
         _uiState.update { currentState ->
             val currentMap = currentState.tileMap ?: return@update currentState
-            val layerIdOfDeletedTerrain = currentState.tileMap?.layers?.find { it.terrainIds.contains(terrainId) }?.id
+            val layerIdOfDeletedTerrain =
+                currentState.tileMap?.layers?.find { it.terrainIds.contains(terrainId) }?.id
 
             val result = terrainViewModel.handleDeleteTerrainRequest(currentMap, terrainId)
 
@@ -813,9 +942,16 @@ class TileMapEditorViewModel : PlatformViewModel() {
                 newCurrentTerrain = null
                 newIsTerrainEditorFocused = false // Terrain was deleted, switch to palette
 
-                val parentLayer = layerIdOfDeletedTerrain?.let { result.updatedMap.getLayerById(it) }
+                val parentLayer =
+                    layerIdOfDeletedTerrain?.let { result.updatedMap.getLayerById(it) }
                 if (parentLayer != null) {
-                    newSelection = LayerSelected(LayerProperties(parentLayer.name, parentLayer.isVisible, parentLayer.id))
+                    newSelection = LayerSelected(
+                        LayerProperties(
+                            parentLayer.name,
+                            parentLayer.isVisible,
+                            parentLayer.id
+                        )
+                    )
                     newActiveItemId = "layer_${parentLayer.id}"
                 } else {
                     newSelection = MapSelected(result.updatedMap)
@@ -865,7 +1001,8 @@ class TileMapEditorViewModel : PlatformViewModel() {
             val layerNodeId = "layer_${targetLayerId}"
             var finalExpandedIds = currentState.expandedHierarchyItemIds
             if (!finalExpandedIds.contains(layerNodeId)) {
-                finalExpandedIds = hierarchyViewModel.handleToggleExpansion(finalExpandedIds, layerNodeId)
+                finalExpandedIds =
+                    hierarchyViewModel.handleToggleExpansion(finalExpandedIds, layerNodeId)
             }
 
 
@@ -883,7 +1020,11 @@ class TileMapEditorViewModel : PlatformViewModel() {
         }
     }
 
-    fun updateTerrainTileAutotile(terrainId: Int, localTileId: Int, newAutotileRules: AutotileRules) {
+    fun updateTerrainTileAutotile(
+        terrainId: Int,
+        localTileId: Int,
+        newAutotileRules: AutotileRules
+    ) {
         _uiState.update { currentState ->
             val currentMap = currentState.tileMap ?: return@update currentState
             val terrainToUpdate = currentMap.terrains[terrainId] ?: return@update currentState
@@ -913,10 +1054,11 @@ class TileMapEditorViewModel : PlatformViewModel() {
             val currentMap = currentState.tileMap ?: return@update currentState
             val terrainToUpdate = currentMap.terrains[terrainId] ?: return@update currentState
 
-            val updatedTerrain = terrainViewModel.toggleTerrainTileActive( // Direct call to TerrainViewModel's toggle
-                terrainToUpdate = terrainToUpdate,
-                localTileId = localTileId
-            )
+            val updatedTerrain =
+                terrainViewModel.toggleTerrainTileActive( // Direct call to TerrainViewModel's toggle
+                    terrainToUpdate = terrainToUpdate,
+                    localTileId = localTileId
+                )
 
             if (updatedTerrain === terrainToUpdate) { // Check if an actual change occurred
                 return@update currentState // No change, no need to update map or state
@@ -970,7 +1112,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
 
             val newTerrainRequestDetails = currentState.newTerrainRequest
 
-            if(currentMap == null || newTerrainRequestDetails == null || !newTerrainRequestDetails.isRequesting) {
+            if (currentMap == null || newTerrainRequestDetails == null || !newTerrainRequestDetails.isRequesting) {
                 return@update currentState.copy(
                     paletteError = "Cannot Confirm Terrain: invalid state or no active/valid request.",
                     newTerrainRequest = null
@@ -984,7 +1126,8 @@ class TileMapEditorViewModel : PlatformViewModel() {
                 )
             }
 
-            val terrainName = newTerrainRequestDetails.initialName ?: "New Terrain ${currentMap.nextTerrainIdCounter}"
+            val terrainName = newTerrainRequestDetails.initialName
+                ?: "New Terrain ${currentMap.nextTerrainIdCounter}"
 
             val result = terrainViewModel.handleNewTerrainRequest(
                 currentMap = currentMap,
@@ -1003,7 +1146,8 @@ class TileMapEditorViewModel : PlatformViewModel() {
             val layerNodeId = "layer_${targetLayerId}"
             var finalExpandedIds = currentState.expandedHierarchyItemIds
             if (!finalExpandedIds.contains(layerNodeId)) {
-                finalExpandedIds = hierarchyViewModel.handleToggleExpansion(finalExpandedIds, layerNodeId)
+                finalExpandedIds =
+                    hierarchyViewModel.handleToggleExpansion(finalExpandedIds, layerNodeId)
             }
 
             currentState.copy(
@@ -1042,16 +1186,16 @@ class TileMapEditorViewModel : PlatformViewModel() {
 
     fun requestChangeTerrainBaseTileSet(terrainId: Int) {
         _uiState.update { currentState ->
-            if(currentState.currentTerrain?.id == terrainId && currentState.isTerrainEditorFocused) {
+            if (currentState.currentTerrain?.id == terrainId && currentState.isTerrainEditorFocused) {
                 currentState.copy(
                     terrainBaseTileSetChangeRequest = TerrainBaseTileSetChangeRequestState(
-                    isRequesting = true,
-                    targetTerrainId = terrainId
-                ),
-                newTerrainRequest = null,
-                isRequestingNewTileSetLoad = false,
-                paletteError = null, // Clear errors that might be related to other flows
-                transientPaletteSuccessMessage = null
+                        isRequesting = true,
+                        targetTerrainId = terrainId
+                    ),
+                    newTerrainRequest = null,
+                    isRequestingNewTileSetLoad = false,
+                    paletteError = null, // Clear errors that might be related to other flows
+                    transientPaletteSuccessMessage = null
                 )
             } else {
                 currentState.copy(
@@ -1138,7 +1282,10 @@ class TileMapEditorViewModel : PlatformViewModel() {
                     tileMap = result.updatedMap,
                     currentTerrain = if (currentState.currentTerrain?.id == result.newTerrain.id) result.newTerrain else currentState.currentTerrain,
                     currentEditorSelection = if (currentState.currentEditorSelection is EditorSelection.TerrainSelected && currentState.currentEditorSelection.terrainId == result.newTerrain.id) {
-                        EditorSelection.TerrainSelected(result.newTerrain.id, currentState.currentEditorSelection.layerId) // Update selection if it was the target
+                        EditorSelection.TerrainSelected(
+                            result.newTerrain.id,
+                            currentState.currentEditorSelection.layerId
+                        ) // Update selection if it was the target
                     } else {
                         currentState.currentEditorSelection
                     },
@@ -1178,4 +1325,208 @@ class TileMapEditorViewModel : PlatformViewModel() {
             )
         }
     }
+
+
+    // I/O
+// I/O
+    fun saveCurrentProject(suggestedFileName: String = "MyMapProject.mapany") {
+        var projectToSave = _uiState.value.currentProject
+        val activeTileMap = _uiState.value.tileMap
+
+        // ---- START: Update currentProject with the active tileMap ----
+        if (projectToSave != null && activeTileMap != null) {
+            // Assuming the activeTileMap is the one that should be saved.
+            // If multiple maps can exist in the project, you'll need a way
+            // to identify which map in projectToSave.maps corresponds to activeTileMap.
+            // For a single active map, we can replace the first one or find by a unique ID if maps had one.
+            // Let's assume for now the goal is to save the currently edited `activeTileMap`.
+            // If projectToSave.maps is empty, or if we need to match by ID, this logic would need adjustment.
+
+            val mapIndex = projectToSave.maps.indexOfFirst {
+                // Heuristic: If there's only one map, it's the one.
+                // If maps had unique IDs, we'd match on activeTileMap.id == it.id
+                // For now, if there's an activeTileMap, let's assume it's the one we're working on.
+                // This might need refinement if you manage multiple maps distinctly.
+                projectToSave.maps.size == 1 // A simple assumption for now
+                // Or a more robust check if your TileMap objects have a persistent unique ID:
+                // it.id == activeTileMap.id (if TileMap had a unique ID property)
+            }
+
+            val updatedMapsList: List<TileMap>
+            if (mapIndex != -1) {
+                // Replace the existing map at mapIndex with the activeTileMap
+                updatedMapsList = projectToSave.maps.toMutableList().apply {
+                    this[mapIndex] = activeTileMap
+                }.toList()
+            } else if (projectToSave.maps.isEmpty()) {
+                // If the project had no maps but there's an active one, add it.
+                updatedMapsList = listOf(activeTileMap)
+            }
+            else {
+                // Fallback: if no match found but we have an activeTileMap,
+                // and maps list is not empty, this indicates a potential mismatch or a need for better ID matching.
+                // For now, let's just create a new list with the activeTileMap to ensure it's saved.
+                // This might discard other maps if they existed and weren't the active one.
+                // A more robust solution would involve unique map IDs.
+                println("[EditorViewModel.saveCurrentProject] WARNING: Active TileMap was not found in project's map list. Saving active map as the only map.")
+                updatedMapsList = listOf(activeTileMap)
+            }
+            projectToSave = projectToSave.copy(maps = updatedMapsList)
+        }
+        // ---- END: Update currentProject with the active tileMap ----
+
+
+        // ---- START DETAILED DIAGNOSTIC LOGGING ----
+        println("[EditorViewModel.saveCurrentProject] Attempting to save project.")
+        if (projectToSave == null) {
+            println("[EditorViewModel.saveCurrentProject] projectToSave is NULL. Nothing to save.")
+        } else {
+            println("[EditorViewModel.saveCurrentProject] projectToSave Version: ${projectToSave.projectVersion}")
+            println("[EditorViewModel.saveCurrentProject] projectToSave Maps count: ${projectToSave.maps.size}")
+            if (projectToSave.maps.isNotEmpty()) {
+                val firstMap = projectToSave.maps.first()
+                println("[EditorViewModel.saveCurrentProject] First map details:")
+                println("  - mapName: ${firstMap.mapName}")
+                println("  - layers count: ${firstMap.layers.size}")
+                if (firstMap.layers.isNotEmpty()) {
+                    println("  - first layer name: ${firstMap.layers.first().name}")
+                }
+                println("  - tileSets count: ${firstMap.tileSets.size}")
+                if (firstMap.tileSets.isNotEmpty()) {
+                    println("  - first tileSet name: ${firstMap.tileSets.values.first().name}")
+                }
+                println("  - terrains count: ${firstMap.terrains.size}")
+                // Add more details if needed, e.g., activeLayerId
+                println("  - activeLayerId: ${firstMap.activeLayerId}")
+            } else {
+                println("[EditorViewModel.saveCurrentProject] projectToSave has no maps.")
+            }
+        }
+        // ---- END DETAILED DIAGNOSTIC LOGGING ----
+
+        // Original println for the object about to be passed to the expect function
+        println(projectToSave) // This is the line you showed me previously
+
+        if (projectToSave != null) {
+            // Here, 'saveProject' is the expect function defined in commonMain,
+            // which will resolve to the actual implementation (like the one in FileLoader.wasmJs.kt).
+            val success = saveProject(filePath = suggestedFileName, project = projectToSave)
+            if (success) {
+                // TODO: Optionally update UI state with a success message
+                println("Project saved successfully to $suggestedFileName")
+            } else {
+                // TODO: Optionally update UI state with an error message
+                println("Error saving project to $suggestedFileName")
+            }
+        } else {
+            // TODO: Handle case where there is no project to save (e.g., show a message)
+            println("No project to save.")
+        }
+    }
+
+
+    fun initiateLoadProject(suggestedFilePath: String = "MyMapProject.mapany") { // filePath can be an empty string if not strictly used by all platforms for dialogs
+        loadProject(
+            filePath = suggestedFilePath,
+            onProjectLoaded = { loadedProject ->
+                // ---- START DIAGNOSTIC LOGGING ----
+                println("[EditorViewModel] Project loaded: ${loadedProject.projectVersion}, Maps count: ${loadedProject.maps.size}")
+                val firstMap = loadedProject.maps.firstOrNull()
+                if (firstMap == null) {
+                    println("[EditorViewModel] No maps found in the loaded project. 'firstMap' is null.")
+                } else {
+                    println("[EditorViewModel] First map found: '${firstMap}', TileSets count: ${firstMap.tileSets.size}, Layers count: ${firstMap.layers.size}, Terrains count: ${firstMap.terrains.size}")
+                }
+                // ---- END DIAGNOSTIC LOGGING ----
+
+                // viewModelScope.launch { // Example if you need to ensure Main dispatcher
+                _uiState.update { currentState ->
+                    var newCurrentTerrain: Terrain? = null
+                    var newIsTerrainEditorFocused = false
+                    var newCurrentTileSet: TileSet? = null
+                    var newCurrentBrushId: Int = TileMap.Companion.EMPTY_TILE_ID
+                    var newEditorSelection: EditorSelection? = null
+                    var newActiveHierarchyItemId: String? = currentState.activeHierarchyItemId
+                    val newExpandedHierarchyItemIds = mutableSetOf("map_root")
+
+                    val firstMap = loadedProject.maps.firstOrNull()
+
+                    if (firstMap != null) {
+                        // Attempt to find and select the first terrain
+                        var foundFirstTerrain = false
+                        for (layer in firstMap.layers) {
+                            if (layer.terrainIds.isNotEmpty()) {
+                                val firstTerrainIdInLayer = layer.terrainIds.first()
+                                val terrainCandidate = firstMap.terrains[firstTerrainIdInLayer]
+                                if (terrainCandidate != null) {
+                                    newCurrentTerrain = terrainCandidate
+                                    newIsTerrainEditorFocused = true
+                                    newEditorSelection = EditorSelection.TerrainSelected(terrainCandidate.id, layer.id)
+                                    newActiveHierarchyItemId = "layer_${layer.id}_terrain_${terrainCandidate.id}"
+                                    newExpandedHierarchyItemIds.add("layer_${layer.id}") // Expand parent layer
+                                    // When a terrain is auto-selected, typically the palette (tileset/brush) is not active
+                                    newCurrentTileSet = null
+                                    newCurrentBrushId = TileMap.Companion.EMPTY_TILE_ID
+                                    foundFirstTerrain = true
+                                    break // Found the first terrain, stop searching
+                                }
+                            }
+                        }
+
+                        // If no terrain was found and auto-selected, fall back to tileset selection logic
+                        if (!foundFirstTerrain) {
+                            if (firstMap.tileSets.isNotEmpty()) {
+                                val firstTileSet = firstMap.tileSets.values.first()
+                                newCurrentTileSet = firstTileSet
+                                newCurrentBrushId = TileMap.Companion.EMPTY_TILE_ID // Or first tile of tileset
+                                newEditorSelection = TileSetSelected(firstTileSet)
+                                newActiveHierarchyItemId = "tileset_${firstTileSet.id}"
+                            } else {
+                                // No terrains and no tilesets, select the map itself
+                                newEditorSelection = MapSelected(firstMap)
+                                newActiveHierarchyItemId = "map_root"
+                            }
+                        }
+
+                        // Ensure all layers with terrains are generally expanded if not already handled by specific selection
+                        firstMap.layers.forEach { layer ->
+                            if (layer.terrainIds.isNotEmpty()) {
+                                newExpandedHierarchyItemIds.add("layer_${layer.id}")
+                            }
+                        }
+
+                    } else { // No firstMap
+                        newEditorSelection = null
+                        newActiveHierarchyItemId = null
+                    }
+
+                    val needsTileset = (firstMap?.tileSets?.isEmpty() == true || newCurrentTileSet == null) &&
+                            (firstMap?.terrains?.isEmpty() == true || newCurrentTerrain == null) && !newIsTerrainEditorFocused
+
+
+                    currentState.copy(
+                        currentProject = loadedProject,
+                        tileMap = firstMap,
+                        currentEditorSelection = newEditorSelection,
+                        activeHierarchyItemId = newActiveHierarchyItemId,
+                        currentTileSet = newCurrentTileSet,
+                        currentTerrain = newCurrentTerrain,
+                        currentBrushId = newCurrentBrushId,
+                        isRequestingNewTileSetLoad = needsTileset,
+                        paletteError = null,
+                        transientPaletteSuccessMessage = "Project '${loadedProject.projectVersion}' loaded.",
+                        isTerrainEditorFocused = newIsTerrainEditorFocused,
+                        newTerrainRequest = null,
+                        expandedHierarchyItemIds = newExpandedHierarchyItemIds
+                    )
+                }
+
+
+                // } // End of viewModelScope.launch if used
+            }
+        )
+    }
+
+
+
 }

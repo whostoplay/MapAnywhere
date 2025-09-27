@@ -76,7 +76,10 @@ fun TerrainEditorPanel(
 
     Column(modifier = modifier.fillMaxSize()) {
         Text(
-            "Editing Terrain: ${terrain.name} (using TileSet: ${baseTileSet.name}) - Strategy: ${terrain.autoTileStrategy.name.replace('_', ' ').lowercase().capitalize()}",
+            "Editing Terrain: ${terrain.name} (using TileSet: ${baseTileSet.name}) - Strategy: ${terrain.autoTileStrategy.name.replace('_', ' ')
+                .lowercase()
+                .capitalize()
+            }",
             modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp)
         )
 

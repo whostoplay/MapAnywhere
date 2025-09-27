@@ -39,13 +39,6 @@ import org.menagerie.tilemap.util.mapGestureHandler // Assuming this is your mul
 
 import kotlin.math.absoluteValue
 
-// Helper for Rect overlap, useful for culling
-private fun Rect.overlaps(other: Rect): Boolean {
-    if (this.isEmpty || other.isEmpty) return false
-    return this.left < other.right && this.right > other.left &&
-            this.top < other.bottom && this.bottom > other.top
-}
-
 
 @Composable
 fun MapCanvas(
@@ -293,7 +286,7 @@ fun MapCanvas(
                     }?.hashCode() ?: 0
 
                     val tileMapTileSetsHash = tileMapData?.tileSets?.values?.joinToString {
-                        "${it.id}-${it.sourceImage?.hashCode() ?: 0}-${it.tileSize.width}-${it.tileSize.height}-${it.columns}-${it.rows}-${it.isLoaded}"
+                        "${it.id}-${it.sourceImage?.hashCode() ?: 0}-${it.tileSize.first}-${it.tileSize.second}-${it.columns}-${it.rows}-${it.isLoaded}"
                     }?.hashCode() ?: 0
                     val activeLayerIdHash = tileMapData?.activeLayerId ?: -1
 
@@ -484,8 +477,8 @@ private fun DrawScope.drawMapTileInternal(
         return
     }
 
-    val srcTileWidth = tileSetToUse.tileSize.width
-    val srcTileHeight = tileSetToUse.tileSize.height
+    val srcTileWidth = tileSetToUse.tileSize.first
+    val srcTileHeight = tileSetToUse.tileSize.second
     if (srcTileWidth <= 0 || srcTileHeight <= 0 || tileSetToUse.columns <= 0) {
         drawTileFallbackInternal(this, worldDstLeft, worldDstTop, tileRenderWidth, tileRenderHeight, fallbackGlobalTileId, layerAlpha, currentViewZoom)
         return

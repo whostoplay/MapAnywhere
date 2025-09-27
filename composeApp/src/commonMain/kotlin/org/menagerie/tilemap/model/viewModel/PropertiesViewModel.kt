@@ -190,7 +190,7 @@ class PropertiesViewModel {
                     } else tileSet.rows
 
                     val updatedTileSetMeta = tileSet.copy(
-                        tileSize = newTileSize,
+                        tileSize = Pair(newTileSize.width, newTileSize.height),
                         tileShape = action.newShape,
                         columns = newColumns,
                         rows = newRows

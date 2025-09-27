@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Landscape
@@ -218,7 +219,7 @@ fun TileMapEditorView(
                     modifier = Modifier
                         .weight(0.7f) // Keep canvas taking up most of the vertical space
                         .fillMaxWidth()
-                        .padding(vertical = 8.dp)
+                        .padding(bottom = 8.dp)
                         .background(MaterialTheme.colorScheme.surfaceDim),
                     onTilePaint = { layerId, x, y, previousGid ->
                         viewModel.paintTile(layerId, x, y)
@@ -461,9 +462,13 @@ fun FileMenuBar(
 ) {
     var showMenu by remember { mutableStateOf(false) }
 
-    Box(modifier = modifier) { // Box is useful for anchoring the DropdownMenu
-        Button(onClick = { showMenu = !showMenu }) {
-            Text("File") // Or use an Icon
+    Box(modifier = modifier) {
+        IconButton(onClick = { showMenu = !showMenu }) {
+            Icon(
+                Icons.Default.FileOpen,
+                contentDescription = "File",
+                tint = MaterialTheme.colorScheme.onSurface
+            )
         }
         DropdownMenu(
             expanded = showMenu,

@@ -23,6 +23,6 @@ expect fun loadProject(filePath: String, onProjectLoaded: (MapProject) -> Unit)
 val AppJson = Json {
     prettyPrint = true
     isLenient = true
-    ignoreUnknownKeys = true // Good for loading, to be robust against older/newer file versions
-    encodeDefaults = true    // Important for saving, ensures all fields are written even if default
+    ignoreUnknownKeys = true
+    encodeDefaults = true
 }

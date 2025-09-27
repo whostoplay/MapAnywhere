@@ -78,7 +78,7 @@ fun TerrainEditorPanel(
         Text(
             "Editing Terrain: ${terrain.name} (using TileSet: ${baseTileSet.name}) - Strategy: ${terrain.autoTileStrategy.name.replace('_', ' ')
                 .lowercase()
-                .capitalize()
+                .apply { replaceFirstChar { it.uppercaseChar() } } //because capitalize is depreciated lol
             }",
             modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp)
         )
@@ -100,8 +100,19 @@ fun TerrainEditorPanel(
                 // Preset Selector
                 Box {
                     TextButton(onClick = { presetDropdownExpanded = true }) {
-                        Text(terrain.autoTileStrategy.name.replace('_', ' ').lowercase().capitalize())
-                        Icon(Icons.Default.ArrowDropDown, contentDescription = "Select Autotile Strategy")
+                        Text(
+                            text = terrain.autoTileStrategy.name
+                                .replace('_', ' ')
+                                .lowercase()
+                                .split(' ')
+                                .joinToString(" ") { word ->
+                                    word.replaceFirstChar { it.uppercaseChar() }
+                                }
+                        )
+                        Icon(
+                            Icons.Default.ArrowDropDown,
+                            contentDescription = "Select Autotile Strategy"
+                        )
                     }
                     DropdownMenu(
                         expanded = presetDropdownExpanded,
@@ -109,7 +120,17 @@ fun TerrainEditorPanel(
                     ) {
                         AutotileRulePreset.entries.forEach { preset ->
                             DropdownMenuItem(
-                                text = { Text(preset.name.replace('_', ' ').lowercase().capitalize()) },
+                                text = {
+                                    Text(
+                                        text = preset.name
+                                            .replace('_', ' ')
+                                            .lowercase()
+                                            .split(' ')
+                                            .joinToString(" ") { word ->
+                                                word.replaceFirstChar { it.uppercaseChar() }
+                                            }
+                                    )
+                                },
                                 onClick = {
                                     onApplyPresetToTerrain(preset)
                                     presetDropdownExpanded = false

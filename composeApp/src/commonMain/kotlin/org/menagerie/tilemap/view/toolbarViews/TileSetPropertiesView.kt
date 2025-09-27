@@ -114,7 +114,6 @@ fun TileSetPropertiesView(
                 label = { Text("Shape") },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded) },
                 modifier = Modifier
-                    .menuAnchor()
                     .fillMaxWidth()
             )
             ExposedDropdownMenu(

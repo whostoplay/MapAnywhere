@@ -1,6 +1,6 @@
 package org.menagerie.tilemap.view.toolbarViews
 
-import Eraser // Assuming AppIcons.Filled.Eraser is related or this is for something else
+import org.menagerie.tilemap.util.icons.Eraser // Assuming AppIcons.Filled.Eraser is related or this is for something else
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +36,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import org.menagerie.tilemap.util.icons.AppIcons
 import org.menagerie.tilemap.view.ACTION_TOOLBAR_MIN_WIDTH
 
 enum class EditorTool(val label: String) { // Added label property

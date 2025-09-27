@@ -1,3 +1,5 @@
+package org.menagerie.tilemap.util.icons
+
 import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -8,10 +10,10 @@ object AppIcons {
 
 val AppIcons.Filled.Eraser: ImageVector
     get() {
-        if (_eraserMaterial != null) {
-            return _eraserMaterial!!
+        if (eraserMaterial != null) {
+            return eraserMaterial!!
         }
-        _eraserMaterial = materialIcon(name = "Filled.Eraser") {
+        eraserMaterial = materialIcon(name = "Filled.Eraser") {
             materialPath {
                 // Segment 1
                 moveTo(17.25f, 18.00f)
@@ -50,7 +52,7 @@ val AppIcons.Filled.Eraser: ImageVector
                 close()
             }
         }
-        return _eraserMaterial!!
+        return eraserMaterial!!
     }
 
-private var _eraserMaterial: ImageVector? = null
+private var eraserMaterial: ImageVector? = null

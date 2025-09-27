@@ -1,6 +1,5 @@
 package org.menagerie.tilemap.model.viewModel
 
-import androidx.compose.ui.unit.IntSize
 import org.menagerie.tilemap.model.AutotileRulePreset
 import org.menagerie.tilemap.model.AutotileRules
 import org.menagerie.tilemap.model.MapLayer
@@ -8,6 +7,7 @@ import org.menagerie.tilemap.model.Terrain
 import org.menagerie.tilemap.model.TerrainTile
 import org.menagerie.tilemap.model.TileMap
 import org.menagerie.tilemap.model.TileSet // Not directly used in findBestAutotileGlobalId but often nearby
+import org.menagerie.tilemap.model.TileShape
 import org.menagerie.tilemap.model.composeGlobalTileId
 import org.menagerie.tilemap.model.extractLocalTileId
 import org.menagerie.tilemap.model.extractTileSetId
@@ -35,12 +35,6 @@ enum class StrokeDirection {
 }
 
 class CanvasViewModel {
-
-    fun onCanvasReady(canvasActualSize: IntSize, currentMap: TileMap?): TileMap? {
-        // Logic for when the canvas is ready (e.g., initial map setup if needed)
-        // For now, this can remain simple or be expanded based on TileMapEditorViewModel needs
-        return currentMap
-    }
 
     private fun findBestAutotileGlobalId(
         targetX: Int,
@@ -333,8 +327,7 @@ class CanvasViewModel {
         return CanvasMapUpdateResult(updatedMapInstance, newBrushIdForEyedropper = newBrushForEyedrop, newTileSetForEyedropper = newTileSetForEyedrop)
     }
 
-    // Helper for bucket fill, adjust based on TileShape if supporting non-square
-    private fun getNeighbors(x: Int, y: Int, width: Int, height: Int, tileShape: org.menagerie.tilemap.model.TileShape): List<Pair<Int, Int>> {
+    private fun getNeighbors(x: Int, y: Int, width: Int, height: Int, tileShape: TileShape): List<Pair<Int, Int>> {
         val neighbors = mutableListOf<Pair<Int, Int>>()
         // Basic square neighbors
         val potential = listOf(

@@ -24,7 +24,10 @@ actual fun saveProject(
     }
 }
 
-actual fun loadProject(filePath: String, onProjectLoaded: (MapProject) -> Unit) {
+actual fun loadProject(
+    filePath: String,
+    onProjectLoaded: (MapProject) -> Unit
+) {
     try {
         val file = File(filePath)
         if (!file.exists() || !file.canRead()) {

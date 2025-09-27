@@ -302,7 +302,6 @@ fun LayerPropertiesView(
                 label = { Text("Tile Shape") },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = tileShapeDropdownExpanded) },
                 modifier = Modifier
-                    .menuAnchor()
                     .fillMaxWidth()
                     .focusRequester(tileShapeDropdownFR)
                     .focusProperties {
@@ -317,7 +316,7 @@ fun LayerPropertiesView(
                 expanded = tileShapeDropdownExpanded,
                 onDismissRequest = { tileShapeDropdownExpanded = false }
             ) {
-                TileShape.values().forEach { shape ->
+                TileShape.entries.forEach { shape ->
                     DropdownMenuItem(
                         text = { Text(shape.name) },
                         onClick = {

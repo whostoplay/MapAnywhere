@@ -1,23 +1,25 @@
 package org.menagerie.tilemap.util
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
-// import androidx.compose.material.Text // Only if your actual content() uses it directly
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposePanel
-import androidx.compose.ui.graphics.Color as ComposeColor // Alias for clarity
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
-import org.menagerie.tilemap.ui.theme.MainTheme // Your application's theme
-
+import org.menagerie.tilemap.ui.theme.MainTheme
 import java.awt.BorderLayout
-import java.awt.Color as AwtColor // Alias for clarity
+import java.awt.FileDialog
+import java.awt.Frame
 import java.awt.Graphics
 import java.awt.Graphics2D
 import java.awt.datatransfer.DataFlavor
@@ -27,12 +29,16 @@ import java.awt.dnd.DropTargetDragEvent
 import java.awt.dnd.DropTargetDropEvent
 import java.awt.dnd.DropTargetEvent
 import java.awt.dnd.DropTargetListener
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
 import java.awt.image.BufferedImage
 import java.io.File
 import java.io.IOException
 import javax.imageio.ImageIO
 import javax.swing.JPanel
 import javax.swing.SwingUtilities
+import androidx.compose.ui.graphics.Color as ComposeColor
+import java.awt.Color as AwtColor
 
 @Composable
 internal actual fun ImageDropArea(
@@ -44,7 +50,6 @@ internal actual fun ImageDropArea(
     var isDragOver by remember { mutableStateOf(false) }
     val useDarkThemeForPanel = true
 
-    // Define your target background color as a Compose Color
     val targetComposeBackgroundColor = remember { ComposeColor(0xFF000000) }
 
     val composeContentPanel = remember {
@@ -57,11 +62,12 @@ internal actual fun ImageDropArea(
     val hostPanel = remember {
         object : JPanel(BorderLayout()) {
             init {
+
                 this.add(composeContentPanel, BorderLayout.CENTER)
+
                 if (composeContentPanel.dropTarget != null) {
                     composeContentPanel.dropTarget = null
                 }
-                // ... (dndListener setup remains the same as your working version)
                 val dndListener = object : DropTargetListener {
                     override fun dragEnter(dtde: DropTargetDragEvent) {
                         if (dtde.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
@@ -72,7 +78,8 @@ internal actual fun ImageDropArea(
                         }
                     }
 
-                    override fun dragOver(dtde: DropTargetDragEvent) { /* No specific action needed */ }
+                    override fun dragOver(dtde: DropTargetDragEvent) { /* No specific action needed */
+                    }
 
                     override fun dropActionChanged(dtde: DropTargetDragEvent) {
                         if (dtde.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
@@ -91,7 +98,8 @@ internal actual fun ImageDropArea(
                             val transferable = dtde.transferable
                             if (transferable.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
                                 @Suppress("UNCHECKED_CAST")
-                                val files = transferable.getTransferData(DataFlavor.javaFileListFlavor) as? List<File>
+                                val files =
+                                    transferable.getTransferData(DataFlavor.javaFileListFlavor) as? List<File>
                                 if (!files.isNullOrEmpty()) {
                                     val file = files[0]
                                     if (file.extension.equals("png", ignoreCase = true)) {
@@ -102,7 +110,10 @@ internal actual fun ImageDropArea(
                                             null
                                         }
                                         if (bufferedImage != null) {
-                                            onImageReceived(bufferedImage.toComposeImageBitmap(), file.name)
+                                            onImageReceived(
+                                                bufferedImage.toComposeImageBitmap(),
+                                                file.name
+                                            )
                                         } else {
                                             onError("Failed to decode PNG (null or unreadable bitmap): ${file.name}")
                                         }
@@ -126,12 +137,6 @@ internal actual fun ImageDropArea(
                 this.dropTarget = DropTarget(this, DnDConstants.ACTION_COPY_OR_MOVE, dndListener, true, null)
 
                 SwingUtilities.invokeLater {
-                    // Optional debug prints, can be removed
-                    // if (this.dropTarget?.isActive == true) {
-                    //     println("ImageDropArea: HostPanel DropTarget is active.")
-                    // } else {
-                    //     System.err.println("ImageDropArea Warning: HostPanel DropTarget is NOT active.")
-                    // }
                     if (composeContentPanel.dropTarget != null) {
                         // System.err.println("ImageDropArea Warning: ComposeContentPanel (child) still has an active DropTarget: ${composeContentPanel.dropTarget}")
                         composeContentPanel.dropTarget = null // Ensure it's null
@@ -139,17 +144,15 @@ internal actual fun ImageDropArea(
                 }
             }
 
-            // SIMPLIFIED paintComponent for hostPanel
-            override fun paintComponent(g: Graphics) {
-                // DO NOT explicitly paint hostPanel's background here.
-                // Let Compose handle the background.
-                super.paintComponent(g) // This paints children (i.e., composeContentPanel)
 
-                // Paint the drag overlay on top if active.
+            override fun paintComponent(g: Graphics) {
+
+                super.paintComponent(g)
+
                 if (isDragOver) {
                     val g2d = g.create() as? Graphics2D ?: return
                     try {
-                        g2d.color = AwtColor(0, 255, 255, 100) // Semi-transparent cyan
+                        g2d.color = AwtColor(0, 255, 255, 100)
                         g2d.fillRect(0, 0, width, height)
                     } finally {
                         g2d.dispose()
@@ -157,8 +160,8 @@ internal actual fun ImageDropArea(
                 }
             }
         }.apply {
-            isOpaque = false // Make hostPanel AWT-transparent
-            background = AwtColor(0, 0, 0, 0) // Transparent AWT background
+            isOpaque = false
+            background = AwtColor(0, 0, 0, 0)
         }
     }
 
@@ -168,11 +171,45 @@ internal actual fun ImageDropArea(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(targetComposeBackgroundColor) // USE YOUR BEIGE ComposeColor HERE
+                        .background(targetComposeBackgroundColor)
+                        .clickable {
+                            // Get the parent Frame for the FileDialog using composeContentPanel
+                            val parentFrame: Frame? = SwingUtilities.getWindowAncestor(composeContentPanel) as? Frame
+
+                            val fileDialog = FileDialog(parentFrame, "Select PNG Image", FileDialog.LOAD)
+                            fileDialog.file = "*.png" // Suggests PNG files
+                            fileDialog.setFilenameFilter { _, name -> name.endsWith(".png", ignoreCase = true) } // Stricter filter
+                            fileDialog.isVisible = true
+
+                            val selectedFileDirectory = fileDialog.directory
+                            val selectedFileName = fileDialog.file
+
+                            if (selectedFileDirectory != null && selectedFileName != null) {
+                                val file = File(selectedFileDirectory, selectedFileName)
+                                if (file.extension.equals("png", ignoreCase = true)) {
+                                    try {
+                                        val bufferedImage: BufferedImage? = ImageIO.read(file)
+                                        if (bufferedImage != null) {
+                                            onImageReceived(bufferedImage.toComposeImageBitmap(), file.name)
+                                        } else {
+                                            onError("Failed to decode selected PNG (null or unreadable bitmap): ${file.name}")
+                                        }
+                                    } catch (ioe: IOException) {
+                                        onError("Error reading selected image file: ${file.name} - ${ioe.message}")
+                                    }
+                                } else {
+                                    onError("Unsupported file type selected (not a PNG): ${file.name}")
+                                }
+                            } else {
+                                // User cancelled the dialog or no file was selected - no action needed.
+                                println("ImageDropArea.jvm.kt: File dialog cancelled.")
+                            }
+                        }
+
                 ) {
-                    // Now, place your actual application content and theme here
+
                     MainTheme(useDarkTheme = useDarkThemeForPanel) {
-                        content() // This is your original content lambda
+                        content()
                     }
                 }
             }

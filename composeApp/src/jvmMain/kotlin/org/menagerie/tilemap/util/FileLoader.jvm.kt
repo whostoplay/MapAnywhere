@@ -1,6 +1,7 @@
 package org.menagerie.tilemap.util
 
 
+import org.menagerie.tilemap.model.DEFAULT_PROJECT_NAME
 import org.menagerie.tilemap.model.MapProject
 import java.awt.FileDialog
 import java.awt.Frame
@@ -16,7 +17,7 @@ actual fun saveProject(
 
     if (forceDialog || currentFilePath == null) {
         val dialog = FileDialog(null as Frame?, "Save Map Project", FileDialog.SAVE)
-        dialog.file = currentFilePath ?: "UntitledProject.mapany" // Suggest current name or a default
+        dialog.file = currentFilePath ?: DEFAULT_PROJECT_NAME.plus(".mapany") // Suggest current name or a default
         dialog.isVisible = true
 
         val selectedFile = dialog.file

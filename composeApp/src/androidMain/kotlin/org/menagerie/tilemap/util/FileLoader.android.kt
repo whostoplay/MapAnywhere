@@ -64,7 +64,6 @@ actual fun saveProject(
                 // If currentFilePath is already an absolute path, use it directly.
                 resolvedFile = inputFile
             } else {
-                // If currentFilePath is not absolute (e.g., just "MyProject.mapany"),
                 // save it to the app's internal files directory.
                 resolvedFile = File(androidContext.filesDir, currentFilePath)
                 Log.i("FileLoader.android", "Provided path was relative. Resolving to app-specific internal storage: ${resolvedFile.absolutePath}")

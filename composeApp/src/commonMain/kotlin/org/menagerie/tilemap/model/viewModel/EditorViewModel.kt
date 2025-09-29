@@ -98,7 +98,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
 
 
     @OptIn(DelicateCoroutinesApi::class) // Required for GlobalScope.launch
-    fun triggerSaveAsFilePicker(suggestedFileName: String? = "UntitledProject.mapany") {
+    fun triggerSaveAsFilePicker(suggestedFileName: String?) {
         GlobalScope.launch {
             _saveAsFilePickerRequest.emit(suggestedFileName)
         }
@@ -182,7 +182,8 @@ class TileMapEditorViewModel : PlatformViewModel() {
                 paletteError = null,
                 transientPaletteSuccessMessage = null,
                 isTerrainEditorFocused = false,
-                newTerrainRequest = null
+                newTerrainRequest = null,
+                currentProjectUri = null
             )
         }
     }
@@ -1433,7 +1434,7 @@ fun saveCurrentProject(suggestedFileName: String) {
 
 
 
-    fun initiateLoadProject(suggestedFilePath: String = "MyMapProject.mapany") { // filePath can be an empty string if not strictly used by all platforms for dialogs
+    fun initiateLoadProject(suggestedFilePath: String) { // filePath can be an empty string if not strictly used by all platforms for dialogs
         loadProject(
             filePath = suggestedFilePath,
             onProjectLoaded = { loadedProject ->
@@ -1564,6 +1565,29 @@ fun saveCurrentProject(suggestedFileName: String) {
         // It will need further platform-specific work in FileLoader.android.kt
         // to actually read from the content URI using a ContentResolver.
         initiateLoadProject(fileUriString)
+    }
+
+    fun updateProjectName(newName: String) {
+        _uiState.update { currentState ->
+            val currentProject = currentState.currentProject
+            if (currentProject != null) {
+                val updatedProject = currentProject.copy(projectName = newName)
+                currentState.copy(currentProject = updatedProject)
+            } else {
+                // Optionally, handle the case where there's no current project,
+                // though in the context of saving, there should usually be one.
+                // For now, return the state unchanged if no project exists.
+                currentState
+            }
+        }
+    }
+
+    fun updateProject(updatedProject: MapProject) {
+        _uiState.update { currentState ->
+            currentState.copy(
+                currentProject = updatedProject
+            )
+        }
     }
 
 }

@@ -1,6 +1,7 @@
 package org.menagerie.tilemap.util
 
 import kotlinx.browser.document
+import org.menagerie.tilemap.model.DEFAULT_PROJECT_NAME
 import org.menagerie.tilemap.model.MapProject
 import org.w3c.dom.HTMLAnchorElement
 import org.w3c.dom.HTMLInputElement
@@ -16,7 +17,7 @@ actual fun saveProject(
     project: MapProject,
     forceDialog: Boolean // This parameter has limited effect on WasmJS as browser controls download dialogs
 ): String? {
-    val effectiveFileName = currentFilePath ?: "UntitledProject.mapany" // Use provided path or a default name
+    val effectiveFileName = currentFilePath ?: DEFAULT_PROJECT_NAME.plus(".mapany") // Use provided path or a default name
     return try {
         val jsonString = AppJson.encodeToString(project) // Assumes AppJson is available
         val array: JsArray<JsAny?> = JsArray()

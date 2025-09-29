@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,10 +17,14 @@ import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Landscape
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -29,20 +32,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import org.menagerie.tilemap.model.DEFAULT_PROJECT_NAME
 import org.menagerie.tilemap.model.Platform
-import org.menagerie.tilemap.model.viewModel.TileMapEditorViewModel
 import org.menagerie.tilemap.model.getCurrentPlatform
+import org.menagerie.tilemap.model.viewModel.TileMapEditorViewModel
 import org.menagerie.tilemap.view.toolbarViews.EditorActionToolbar
 import org.menagerie.tilemap.view.toolbarViews.PropertiesToolbar
 import org.menagerie.tilemap.view.toolbarViews.PropertiesToolbarActions
 import org.menagerie.tilemap.view.toolbarViews.PropertiesToolbarState
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
-import androidx.compose.ui.Alignment
 
 private val TOOLBAR_COLLAPSED_WIDTH = 50.dp
 // EditorActionToolbar
@@ -71,7 +71,7 @@ enum class InputMode { Mouse, Touch }
 data class FileMenuActions(
     val onNewProject: () -> Unit,
     val onLoadProject: () -> Unit,
-    val onSaveProject: () -> Unit
+    val onSaveProject: (saveAs: Boolean) -> Unit
 )
 
 
@@ -89,34 +89,57 @@ fun TileMapEditorView(
         AndroidProjectFilePicker(viewModel = viewModel)
     }
 
+    var showWebRenameDialog by remember { mutableStateOf(false) }
+
+    var showProjectSettingsDialog by remember { mutableStateOf(false) }
+    var projectSettingsApplied by remember {mutableStateOf(false)}
+    var deferredSaveAsArgument: Boolean? by remember { mutableStateOf(null) }
+
 
     val fileMenuActions = remember(viewModel) {
         FileMenuActions(
-            onNewProject = { viewModel.createNewProject() },
+            onNewProject = {
+                viewModel.createNewProject()
+                projectSettingsApplied = false
+                showProjectSettingsDialog = true
+            },
             onLoadProject = {
                 if (platform == Platform.Android) {
                     viewModel.triggerOpenFilePickerForProject()
                 } else {
-                    viewModel.initiateLoadProject() // Uses default filename in ViewModel for non-Android
+                    viewModel.initiateLoadProject("")
                 }
-            }, // Uses default filename in ViewModel
-            onSaveProject = {
-                if (platform == Platform.Android) {
-                    if (uiState.currentProjectUri != null) {
-                        // If we have a URI, save to it directly (quick save)
-                        viewModel.saveProjectToUri(uiState.currentProjectUri!!)
-                    } else {
-                        // No URI, so trigger SAF picker for "Save As"
-                        viewModel.triggerSaveAsFilePicker(suggestedFileName = uiState.currentProject?.projectName.plus(".mapany"))
-                    }
+                projectSettingsApplied = true //assume a loaded project has already been through setup
+            },
+            onSaveProject = { saveAs ->
+                if (!projectSettingsApplied) {
+                    deferredSaveAsArgument = saveAs // Store the original 'saveAs' intent
+                    showProjectSettingsDialog = true
                 } else {
-                    // Non-Android platforms use the existing save logic
-                    viewModel.saveCurrentProject(
-                        suggestedFileName = uiState.currentProject?.projectName.plus(".mapany")
-                    )
+                    // Existing save logic for when settings have already been applied
+                    if (platform == Platform.Android) {
+                        if (saveAs) {
+                            viewModel.triggerSaveAsFilePicker(suggestedFileName = uiState.currentProject?.projectName.plus(".mapany"))
+                        } else {
+                            if (uiState.currentProjectUri != null) {
+                                viewModel.saveProjectToUri(uiState.currentProjectUri!!)
+                            } else {
+                                viewModel.triggerSaveAsFilePicker(suggestedFileName = uiState.currentProject?.projectName.plus(".mapany"))
+                            }
+                        }
+                    } else if (platform == Platform.Web && (uiState.currentProject?.projectName == DEFAULT_PROJECT_NAME || saveAs)) {
+                        showWebRenameDialog = true
+                    } else {
+                        println(uiState.currentProject?.projectName)
+                        viewModel.saveCurrentProject(
+                            suggestedFileName = uiState.currentProject?.projectName.plus(".mapany")
+                        )
+                    }
+                    deferredSaveAsArgument = null // Clear if we're proceeding directly
                 }
-            }
-        )
+            },
+
+            )
     }
 
 
@@ -147,14 +170,49 @@ fun TileMapEditorView(
         )
     }
 
+    if (showProjectSettingsDialog && uiState.currentProject != null) {
+        ProjectSettingsDialog(
+            currentProject = uiState.currentProject!!,
+            onDismissRequest = { showProjectSettingsDialog = false },
+            onConfirm = { updatedProject ->
+                viewModel.updateProject(updatedProject)
+                projectSettingsApplied = true
+                showProjectSettingsDialog = false
+
+                deferredSaveAsArgument?.let { originalSaveAs ->
+                    // Now that settings are applied, call onSaveProject again with the original intent
+                    fileMenuActions.onSaveProject(originalSaveAs)
+                    deferredSaveAsArgument = null // Reset the deferred save argument
+                }
+            },
+            isInitialSetupMode = !projectSettingsApplied // Show "Continue" if settings haven't been applied yet
+        )
+    }
+
 
     Column(modifier = Modifier.fillMaxSize()) {
-        FileMenuBar(
-            actions = fileMenuActions,
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(8.dp)
-        )
+        ) {
+            FileMenuBar(
+                actions = fileMenuActions,
+            )
+
+            IconButton(
+                onClick = { showProjectSettingsDialog = true }
+            ) {
+                Icon(
+                    Icons.Default.Settings,
+                    contentDescription = "Project Settings",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+
+            Text(text = uiState.currentProject?.projectName ?: "Untitled Project")
+        }
+
         Row(modifier = Modifier.fillMaxSize()) {
 
             EditorActionToolbar(
@@ -478,6 +536,20 @@ fun TileMapEditorView(
             //----------END PROPERTIES----------//
         }
     }
+
+
+    if (showWebRenameDialog) {
+        WebProjectRenameDialog(
+            initialProjectName = uiState.currentProject?.projectName ?: DEFAULT_PROJECT_NAME,
+            onDismissRequest = { showWebRenameDialog = false },
+            onSaveProject = { newName ->
+                // 2. Trigger the actual save/download operation
+                viewModel.saveCurrentProject(suggestedFileName = newName.plus(".mapany"))
+                showWebRenameDialog = false
+            }
+        )
+    }
+
 }
 
 
@@ -518,10 +590,20 @@ fun FileMenuBar(
             DropdownMenuItem(
                 text = { Text("Save Project") },
                 onClick = {
-                    actions.onSaveProject()
+                    actions.onSaveProject(false)
                     showMenu = false
                 }
             )
+            if(getCurrentPlatform() == Platform.Android || getCurrentPlatform() == Platform.Web)
+            {
+                DropdownMenuItem(
+                    text = { Text("Save Project As") },
+                    onClick = {
+                        actions.onSaveProject(true)
+                        showMenu = false
+                    }
+                )
+            }
         }
     }
 }

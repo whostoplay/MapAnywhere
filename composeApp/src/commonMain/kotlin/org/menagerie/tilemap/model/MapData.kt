@@ -17,11 +17,15 @@ const val TILESET_ID_BITS = 8
 const val LOCAL_TILE_ID_BITS = 16 // Allows for up to 65536 local tiles per tileset
 const val LOCAL_TILE_ID_MASK = (1 shl LOCAL_TILE_ID_BITS) - 1
 
+// --- Project File Version Info ---
+const val PROJECT_VERSION = "0.0.1"
+
 // --- Default values ---
 const val DEFAULT_TILE_PIXEL_WIDTH = 32
 const val DEFAULT_TILE_PIXEL_HEIGHT = 32
 const val DEFAULT_LAYER_GRID_WIDTH = 64 // Default new layer width in tiles
 const val DEFAULT_LAYER_GRID_HEIGHT = 64 // Default new layer height in tiles
+const val DEFAULT_PROJECT_NAME = "MyMapProject"
 
 
 // --- Helper functions for Global Tile IDs (TGIDs) ---
@@ -53,7 +57,6 @@ enum class TileShape {
 }
 
 // --- Core Data Classes ---
-
 /**
  * Represents the entire tile map editor project.
  * This is the top-level object that will be serialized to a project file.
@@ -66,8 +69,8 @@ enum class TileShape {
  */
 @Serializable
 data class MapProject(
-    val projectVersion: String = "0.0.0", // Default version
-    val projectName: String = "MyProject",
+    val projectVersion: String = PROJECT_VERSION,
+    val projectName: String = DEFAULT_PROJECT_NAME,
     val nextMapIdCounter: Int = 0,
     val maps: List<TileMap> = emptyList()
 )

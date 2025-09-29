@@ -1,7 +1,6 @@
 package org.menagerie.tilemap.util
 
 import kotlinx.browser.document
-import kotlinx.serialization.json.Json
 import org.menagerie.tilemap.model.MapProject
 import org.w3c.dom.HTMLAnchorElement
 import org.w3c.dom.HTMLInputElement
@@ -11,12 +10,15 @@ import org.w3c.files.BlobPropertyBag
 import org.w3c.files.FileReader
 
 
+@OptIn(ExperimentalWasmJsInterop::class)
 actual fun saveProject(
-    filePath: String,
-    project: MapProject
-): Boolean {
+    currentFilePath: String?, // This corresponds to currentFilePath from the expect declaration
+    project: MapProject,
+    forceDialog: Boolean // This parameter has limited effect on WasmJS as browser controls download dialogs
+): String? {
+    val effectiveFileName = currentFilePath ?: "UntitledProject.mapany" // Use provided path or a default name
     return try {
-        val jsonString = AppJson.encodeToString(project)
+        val jsonString = AppJson.encodeToString(project) // Assumes AppJson is available
         val array: JsArray<JsAny?> = JsArray()
         array[0] = jsonString.toJsString()
 
@@ -25,21 +27,22 @@ actual fun saveProject(
 
         val anchor = document.createElement("a") as HTMLAnchorElement
         anchor.href = url
-        anchor.download = filePath
+        anchor.download = effectiveFileName // Use the determined file name
 
         document.body?.appendChild(anchor)
         anchor.click()
         document.body?.removeChild(anchor)
 
         URL.revokeObjectURL(url)
-        true
+        effectiveFileName // Return the filename used for download on success
     } catch (e: Exception) {
-        println("Error saving project to WasmJs: $e")
+        println("Error saving project to WasmJs ($effectiveFileName): $e")
         e.printStackTrace()
-        false
+        null // Return null on failure
     }
 }
 
+@OptIn(ExperimentalWasmJsInterop::class)
 actual fun loadProject(
     filePath: String,
     onProjectLoaded: (MapProject) -> Unit
@@ -83,3 +86,15 @@ actual fun loadProject(
     // No return statement needed for Unit
 }
 
+actual fun readTextContentsFromResource(
+    resourceIdentifier: String,
+    onTextRead: (String) -> Unit,
+    onError: (String) -> Unit
+) {
+}
+
+actual object PlatformContextProvider {
+    actual fun getApplicationContext(): Any? {
+        TODO("Not yet implemented")
+    }
+}

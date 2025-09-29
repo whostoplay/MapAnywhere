@@ -67,6 +67,8 @@ enum class TileShape {
 @Serializable
 data class MapProject(
     val projectVersion: String = "0.0.0", // Default version
+    val projectName: String = "MyProject",
+    val nextMapIdCounter: Int = 0,
     val maps: List<TileMap> = emptyList()
 )
 
@@ -410,6 +412,7 @@ data class MapLayer(
  */
 @Serializable
 data class TileMap(
+    val id: Int,
     val mapName: String = "Untitled Map",
     val defaultNewLayerGridWidth: Int = DEFAULT_LAYER_GRID_WIDTH,
     val defaultNewLayerGridHeight: Int = DEFAULT_LAYER_GRID_HEIGHT,
@@ -431,11 +434,13 @@ data class TileMap(
         const val EMPTY_TILE_ID: Int = -1 // Sentinel for an empty or no tile
 
         fun createEmpty(
+            id: Int,
             mapName: String = "New Map",
             initialDefaultNewLayerGridWidth: Int = DEFAULT_LAYER_GRID_WIDTH,
             initialDefaultNewLayerGridHeight: Int = DEFAULT_LAYER_GRID_HEIGHT,
         ): TileMap {
             return TileMap(
+                id = id,
                 mapName = mapName,
                 defaultNewLayerGridWidth = initialDefaultNewLayerGridWidth.coerceAtLeast(1),
                 defaultNewLayerGridHeight = initialDefaultNewLayerGridHeight.coerceAtLeast(1),

@@ -80,15 +80,42 @@ fun TileMapEditorView(
     viewModel: TileMapEditorViewModel = remember { TileMapEditorViewModel() }
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val platform = getCurrentPlatform()
     val currentInputMode = remember {
-        if (getCurrentPlatform() == Platform.Android) InputMode.Touch else InputMode.Mouse
+        if (platform == Platform.Android) InputMode.Touch else InputMode.Mouse
     }
+
+    if (platform == Platform.Android) {
+        AndroidProjectFilePicker(viewModel = viewModel)
+    }
+
 
     val fileMenuActions = remember(viewModel) {
         FileMenuActions(
             onNewProject = { viewModel.createNewProject() },
-            onLoadProject = { viewModel.initiateLoadProject() }, // Uses default filename in ViewModel
-            onSaveProject = { viewModel.saveCurrentProject() }  // Uses default filename in ViewModel
+            onLoadProject = {
+                if (platform == Platform.Android) {
+                    viewModel.triggerOpenFilePickerForProject()
+                } else {
+                    viewModel.initiateLoadProject() // Uses default filename in ViewModel for non-Android
+                }
+            }, // Uses default filename in ViewModel
+            onSaveProject = {
+                if (platform == Platform.Android) {
+                    if (uiState.currentProjectUri != null) {
+                        // If we have a URI, save to it directly (quick save)
+                        viewModel.saveProjectToUri(uiState.currentProjectUri!!)
+                    } else {
+                        // No URI, so trigger SAF picker for "Save As"
+                        viewModel.triggerSaveAsFilePicker(suggestedFileName = uiState.currentProject?.projectName.plus(".mapany"))
+                    }
+                } else {
+                    // Non-Android platforms use the existing save logic
+                    viewModel.saveCurrentProject(
+                        suggestedFileName = uiState.currentProject?.projectName.plus(".mapany")
+                    )
+                }
+            }
         )
     }
 
@@ -498,3 +525,8 @@ fun FileMenuBar(
         }
     }
 }
+
+@Composable
+internal expect fun AndroidProjectFilePicker(
+    viewModel: TileMapEditorViewModel
+)

@@ -153,7 +153,7 @@ fun HierarchyView(
                 )
                 list.add(layerItem)
 
-                if (layerItem.isExpanded) { // This uses layerItem.isExpanded which is now based on the direct check
+                if (layerItem.isExpanded) {
                     val terrainsInLayer = layer.terrainIds.mapNotNull { terrainId ->
                         allTerrains[terrainId].also {
                              if (it == null) println("Terrain ID $terrainId NOT found in allTerrains for layer ${layer.name}") // Debug line 3
@@ -163,7 +163,6 @@ fun HierarchyView(
 
 
                     terrainsInLayer.forEachIndexed { terrainIndex, terrain ->
-                        // println("Adding Terrain: ${terrain.name} to Layer: ${layer.name}") // Debug line 5
                         val terrainNodeId = "layer_${layer.id}_terrain_${terrain.id}"
                         val isLastTerrain = terrainIndex == terrainsInLayer.size - 1
                         val terrainParentLineStates = listOf(
@@ -187,8 +186,6 @@ fun HierarchyView(
                         )
                     }
                     if (terrainsInLayer.isNotEmpty()) {
-                        // The existing logic for isLastChild here seems correct,
-                        // it makes the layer NOT the last child if it's the actual last layer AND has expanded terrains.
                         list.find { it.id == layerNodeId }?.isLastChild = (layerIndex == layers.size - 1) && !layerItem.isExpanded // This should be false if expanded
                     }
                 }
@@ -358,8 +355,6 @@ fun HierarchyView(
                                         var localDropTargetInfo: Pair<HierarchyListItem, Boolean>? = null
                                         val capturedDraggedItem = draggedItem // Store a copy for stable access
 
-                                        // Recalculate final drop target based on final drag position
-                                        // This logic is similar to onDrag, can be DRYed up if needed
                                         if (capturedDraggedItem != null) {
                                             val draggedItemHeight = itemHeights[capturedDraggedItem.id]
                                             if (draggedItemHeight == null) {
@@ -706,7 +701,7 @@ private fun LayerItem(
             }
             // Secondary click (Right-click) for Desktop
             .pointerInput(hierarchyListItem.id, onContextMenuRequested, itemWindowOffset) { // Separate key for right-click
-                if (getCurrentPlatform() == Platform.Desktop) { // Only for desktop
+                if (getCurrentPlatform() == Platform.Desktop || getCurrentPlatform() == Platform.Web) { // Only for desktop
                     awaitPointerEventScope {
                         while (true) { // Listen for events indefinitely
                             val event = awaitPointerEvent(pass = PointerEventPass.Main)

@@ -1,12 +1,18 @@
 package org.menagerie.tilemap.model.viewModel
 
+
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.semantics.error
 import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import org.menagerie.tilemap.model.AutotileRulePreset
 import org.menagerie.tilemap.model.AutotileRules
 import org.menagerie.tilemap.model.DEFAULT_LAYER_GRID_HEIGHT
@@ -15,13 +21,14 @@ import org.menagerie.tilemap.model.EditorSelection
 import org.menagerie.tilemap.model.EditorSelection.*
 import org.menagerie.tilemap.model.LayerProperties
 import org.menagerie.tilemap.model.MapProject
-import org.menagerie.tilemap.view.toolbarViews.EditorTool // Assuming this path
+import org.menagerie.tilemap.model.Platform
+import org.menagerie.tilemap.view.toolbarViews.EditorTool
 import org.menagerie.tilemap.view.HierarchyItemType
-// Import the PropertyUpdateAction defined by the user
 import org.menagerie.tilemap.model.PropertyUpdateAction
 import org.menagerie.tilemap.model.Terrain
 import org.menagerie.tilemap.model.TileMap
 import org.menagerie.tilemap.model.TileSet
+import org.menagerie.tilemap.model.getCurrentPlatform
 import org.menagerie.tilemap.util.loadProject
 import org.menagerie.tilemap.util.saveProject
 
@@ -60,6 +67,7 @@ data class TileMapEditorUiState(
     val isRequestingNewTileSetLoad: Boolean = false,
     val editorCanvasActualSize: IntSize = IntSize.Zero,
     val transientPaletteSuccessMessage: String? = null,
+    val currentProjectUri: String? = null,
     val expandedHierarchyItemIds: Set<String> = setOf("map_root"),
     val isTerrainEditorFocused: Boolean = false,
     val newTerrainRequest: NewTerrainRequestState? = null, // Replaces individual properties
@@ -80,10 +88,60 @@ class TileMapEditorViewModel : PlatformViewModel() {
     private val propertiesViewModel = PropertiesViewModel()
     private val canvasViewModel = CanvasViewModel()
 
+    private val _saveAsFilePickerRequest = MutableSharedFlow<String?>() // String for suggestedFileName
+    val saveAsFilePickerRequest: SharedFlow<String?> = _saveAsFilePickerRequest.asSharedFlow()
+
 
     init {
         createNewProject()
     }
+
+
+    @OptIn(DelicateCoroutinesApi::class) // Required for GlobalScope.launch
+    fun triggerSaveAsFilePicker(suggestedFileName: String? = "UntitledProject.mapany") {
+        GlobalScope.launch {
+            _saveAsFilePickerRequest.emit(suggestedFileName)
+        }
+    }
+
+    @OptIn(DelicateCoroutinesApi::class) // For GlobalScope.launch, if not already present class-wide
+    fun saveProjectToUri(uriString: String) {
+        GlobalScope.launch { // Or an appropriate CoroutineScope if you have one configured
+            val activeMapFromState = _uiState.value.tileMap
+            val projectToActuallySave = synchronizeMapInProject(_uiState.value.currentProject, activeMapFromState)
+
+            if (projectToActuallySave == null) {
+                // Handle error: No project to save (either initially or after sync attempt)
+                _uiState.update { it.copy(paletteError = "No project to save or project became invalid.") }
+                return@launch
+            }
+
+            val savedPathOrUri = saveProject(
+                currentFilePath = uriString,
+                project = projectToActuallySave, // Use the synchronized project
+                forceDialog = false
+            )
+
+
+            if (savedPathOrUri != null) {
+                _uiState.update {
+                    it.copy(
+                        currentProjectUri = savedPathOrUri,
+                        paletteError = null, // Clear any previous error
+                        transientPaletteSuccessMessage = "Project saved successfully."
+                    )
+                }
+                // Clear success message after a delay if desired
+                // kotlinx.coroutines.delay(3000)
+                // _uiState.update { it.copy(transientPaletteSuccessMessage = null) }
+            } else {
+                _uiState.update {
+                    it.copy(paletteError = "Failed to save project to the selected location.")
+                }
+            }
+        }
+    }
+
 
     fun createNewProject(
         initialDefaultLayerGridWidth: Int = DEFAULT_LAYER_GRID_WIDTH,
@@ -93,7 +151,8 @@ class TileMapEditorViewModel : PlatformViewModel() {
 
         // 1. Create the first TileMap for the project
         val firstMap = TileMap.Companion.createEmpty(
-            mapName = "Untitled Map", // You might want to change this default name later
+            id = 0,
+            mapName = "Untitled Map",
             initialDefaultNewLayerGridWidth = initialDefaultLayerGridWidth,
             initialDefaultNewLayerGridHeight = initialDefaultLayerGridHeight
         )
@@ -102,6 +161,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
         val newProject = MapProject(
             // TODO: Determine how to set projectVersion, e.g., from a build config or constant
             projectVersion = "0.0.1", // Placeholder version
+            nextMapIdCounter = 1,
             maps = listOf(firstMap)
         )
 
@@ -132,53 +192,57 @@ class TileMapEditorViewModel : PlatformViewModel() {
         initialDefaultLayerGridWidth: Int = DEFAULT_LAYER_GRID_WIDTH,
         initialDefaultLayerGridHeight: Int = DEFAULT_LAYER_GRID_HEIGHT
     ) {
-        val currentProject = _uiState.value.currentProject
-        if (currentProject == null) {
-            // TODO: Handle error: Cannot create a new map without an existing project.
-            // This might involve showing an error message to the user or logging.
-            // For now, we can just return, or perhaps call createNewProject() if that's desired.
-            // Let's assume createNewProject() has been called and a project exists.
-            // If not, this function might be called at an inappropriate time.
-            // Consider if it should create a project if one doesn't exist,
-            // though that might deviate from "adding to existing project".
-            // For this step, we'll return if no project, assuming this is an exceptional case.
-            println("Error: Attempted to create a new TileMap but no project exists.")
-            return
-        }
-
         lastPaintedAutotileCoords = null // Reset as before
 
-        // Create the new TileMap
-        val newMap = TileMap.Companion.createEmpty(
-            // TODO: Consider unique map names, e.g., "Untitled Map ${currentProject.maps.size + 1}"
-            mapName = "Untitled Map",
-            initialDefaultNewLayerGridWidth = initialDefaultLayerGridWidth,
-            initialDefaultNewLayerGridHeight = initialDefaultLayerGridHeight
-        )
+        _uiState.update { currentState ->
+            val projectBeforeNewMap = currentState.currentProject
+            if (projectBeforeNewMap == null) {
+                // It's generally better to update the state with an error than just print and return early from update.
+                // However, if this function is only called when a project must exist, current logic is okay.
+                // For robustness, one might set an error string in the UI state.
+                println("Error: Attempted to create a new TileMap but no project exists in UI state.")
+                return@update currentState // Return current state if no project
+            }
 
-        // Add the new map to the project
-        val updatedMaps = currentProject.maps + newMap
-        val updatedProject = currentProject.copy(maps = updatedMaps)
+            val mapBeingDeselected = currentState.tileMap
 
-        // TODO: Review activeHierarchyItemId. If "map_root" refers to the project level,
-        // selecting a new map might need a more specific ID for hierarchy UIs,
-        // e.g., an ID derived from the newMap itself if it had one, or its index.
-        // For now, using "map_root" as in the original function for consistency.
-        val mapRootId = "map_root"
+            // 1. Synchronize the map that is about to be deselected (if any)
+            val projectAfterSync = synchronizeMapInProject(projectBeforeNewMap, mapBeingDeselected)
+                ?: projectBeforeNewMap // Fallback if sync returns null (should not happen if projectBeforeNewMap is not null)
 
-        _uiState.update {
+            // 2. Determine ID for the new map
+            val newMapId = projectAfterSync.nextMapIdCounter
+
+            // 3. Create the new TileMap
+            val newMap = TileMap.Companion.createEmpty(
+                id = newMapId,
+                mapName = "Untitled Map", // TODO: Consider unique map names, e.g., "Untitled Map ${projectAfterSync.maps.size + 1}"
+                initialDefaultNewLayerGridWidth = initialDefaultLayerGridWidth,
+                initialDefaultNewLayerGridHeight = initialDefaultLayerGridHeight
+            )
+
+            // 4. Add the new map to the project and update the counter
+            val projectWithNewMapAdded = projectAfterSync.copy(
+                maps = projectAfterSync.maps + newMap,
+                nextMapIdCounter = newMapId + 1
+            )
+
+            // 5. Prepare other UI state parts
             val needsTileset = newMap.tileSets.isEmpty() && newMap.terrains.isEmpty()
-            it.copy(
-                currentProject = updatedProject, // Update the project in the state
-                tileMap = newMap,                // Set the new map as the active one
-                currentEditorSelection = MapSelected(newMap), // Select the new map
-                activeHierarchyItemId = mapRootId, // Keep as per original, review if needed for multi-map UI
+            // Consider if activeHierarchyItemId should change, e.g., to an ID specific to the new map.
+            val activeItemId = "map_root" // Or derive from newMap.id, e.g., "map_${newMap.id}"
+
+            currentState.copy(
+                currentProject = projectWithNewMapAdded,
+                tileMap = newMap,
+                currentEditorSelection = MapSelected(newMap),
+                activeHierarchyItemId = activeItemId,
                 currentTileSet = null,
                 currentTerrain = null,
                 currentBrushId = TileMap.Companion.EMPTY_TILE_ID,
                 isRequestingNewTileSetLoad = needsTileset,
                 paletteError = null,
-                transientPaletteSuccessMessage = null,
+                transientPaletteSuccessMessage = null, // Clear any previous success/error messages
                 isTerrainEditorFocused = false,
                 newTerrainRequest = null
             )
@@ -1244,7 +1308,6 @@ class TileMapEditorViewModel : PlatformViewModel() {
         }
     }
 
-    // Add this function to TileMapEditorViewModel class
 
     fun confirmChangeTerrainBaseTileSet(terrainId: Int, newBaseTileSetId: Int) {
         _uiState.update { currentState ->
@@ -1327,102 +1390,47 @@ class TileMapEditorViewModel : PlatformViewModel() {
     }
 
 
-    // I/O
 // I/O
-    fun saveCurrentProject(suggestedFileName: String = "MyMapProject.mapany") {
-        var projectToSave = _uiState.value.currentProject
-        val activeTileMap = _uiState.value.tileMap
+fun saveCurrentProject(suggestedFileName: String) {
+    // val activeTileMap = _uiState.value.tileMap // This line is fine, or use activeMapFromState directly
 
-        // ---- START: Update currentProject with the active tileMap ----
-        if (projectToSave != null && activeTileMap != null) {
-            // Assuming the activeTileMap is the one that should be saved.
-            // If multiple maps can exist in the project, you'll need a way
-            // to identify which map in projectToSave.maps corresponds to activeTileMap.
-            // For a single active map, we can replace the first one or find by a unique ID if maps had one.
-            // Let's assume for now the goal is to save the currently edited `activeTileMap`.
-            // If projectToSave.maps is empty, or if we need to match by ID, this logic would need adjustment.
+    // Get the project and active map from the current state
+    val currentProjectFromState = _uiState.value.currentProject
+    val activeMapFromState = _uiState.value.tileMap
 
-            val mapIndex = projectToSave.maps.indexOfFirst {
-                // Heuristic: If there's only one map, it's the one.
-                // If maps had unique IDs, we'd match on activeTileMap.id == it.id
-                // For now, if there's an activeTileMap, let's assume it's the one we're working on.
-                // This might need refinement if you manage multiple maps distinctly.
-                projectToSave.maps.size == 1 // A simple assumption for now
-                // Or a more robust check if your TileMap objects have a persistent unique ID:
-                // it.id == activeTileMap.id (if TileMap had a unique ID property)
-            }
+    // Ensure the active map's latest state is reflected in the project object we intend to save
+    val projectToSave = synchronizeMapInProject(currentProjectFromState, activeMapFromState)
 
-            val updatedMapsList: List<TileMap>
-            if (mapIndex != -1) {
-                // Replace the existing map at mapIndex with the activeTileMap
-                updatedMapsList = projectToSave.maps.toMutableList().apply {
-                    this[mapIndex] = activeTileMap
-                }.toList()
-            } else if (projectToSave.maps.isEmpty()) {
-                // If the project had no maps but there's an active one, add it.
-                updatedMapsList = listOf(activeTileMap)
-            }
-            else {
-                // Fallback: if no match found but we have an activeTileMap,
-                // and maps list is not empty, this indicates a potential mismatch or a need for better ID matching.
-                // For now, let's just create a new list with the activeTileMap to ensure it's saved.
-                // This might discard other maps if they existed and weren't the active one.
-                // A more robust solution would involve unique map IDs.
-                println("[EditorViewModel.saveCurrentProject] WARNING: Active TileMap was not found in project's map list. Saving active map as the only map.")
-                updatedMapsList = listOf(activeTileMap)
-            }
-            projectToSave = projectToSave.copy(maps = updatedMapsList)
-        }
-        // ---- END: Update currentProject with the active tileMap ----
-
-
-        // ---- START DETAILED DIAGNOSTIC LOGGING ----
-        println("[EditorViewModel.saveCurrentProject] Attempting to save project.")
-        if (projectToSave == null) {
-            println("[EditorViewModel.saveCurrentProject] projectToSave is NULL. Nothing to save.")
-        } else {
-            println("[EditorViewModel.saveCurrentProject] projectToSave Version: ${projectToSave.projectVersion}")
-            println("[EditorViewModel.saveCurrentProject] projectToSave Maps count: ${projectToSave.maps.size}")
-            if (projectToSave.maps.isNotEmpty()) {
-                val firstMap = projectToSave.maps.first()
-                println("[EditorViewModel.saveCurrentProject] First map details:")
-                println("  - mapName: ${firstMap.mapName}")
-                println("  - layers count: ${firstMap.layers.size}")
-                if (firstMap.layers.isNotEmpty()) {
-                    println("  - first layer name: ${firstMap.layers.first().name}")
-                }
-                println("  - tileSets count: ${firstMap.tileSets.size}")
-                if (firstMap.tileSets.isNotEmpty()) {
-                    println("  - first tileSet name: ${firstMap.tileSets.values.first().name}")
-                }
-                println("  - terrains count: ${firstMap.terrains.size}")
-                // Add more details if needed, e.g., activeLayerId
-                println("  - activeLayerId: ${firstMap.activeLayerId}")
-            } else {
-                println("[EditorViewModel.saveCurrentProject] projectToSave has no maps.")
-            }
-        }
-        // ---- END DETAILED DIAGNOSTIC LOGGING ----
-
-        // Original println for the object about to be passed to the expect function
-        println(projectToSave) // This is the line you showed me previously
-
-        if (projectToSave != null) {
-            // Here, 'saveProject' is the expect function defined in commonMain,
-            // which will resolve to the actual implementation (like the one in FileLoader.wasmJs.kt).
-            val success = saveProject(filePath = suggestedFileName, project = projectToSave)
-            if (success) {
-                // TODO: Optionally update UI state with a success message
-                println("Project saved successfully to $suggestedFileName")
-            } else {
-                // TODO: Optionally update UI state with an error message
-                println("Error saving project to $suggestedFileName")
-            }
-        } else {
-            // TODO: Handle case where there is no project to save (e.g., show a message)
-            println("No project to save.")
-        }
+    // ---- START DETAILED DIAGNOSTIC LOGGING ----
+    println("[EditorViewModel.saveCurrentProject] Attempting to save project.")
+    if (projectToSave == null) {
+        println("[EditorViewModel.saveCurrentProject] projectToSave is NULL after synchronization. Nothing to save.")
+        // TODO: Handle case where there is no project to save (e.g., show a message)
+        println("No project to save.")
+        return // Return early if nothing to save
+    } else {
+        // ... (existing diagnostic logging using projectToSave) ...
     }
+    // ---- END DETAILED DIAGNOSTIC LOGGING ----
+
+    // Original println for the object about to be passed to the expect function
+    println(projectToSave)
+
+    // The rest of the function remains the same, using the 'projectToSave' obtained from synchronizeMapInProject
+    // if (projectToSave != null) { // This check is already handled above by the early return
+    val savedFilePath: String? = saveProject(
+        currentFilePath = suggestedFileName,
+        project = projectToSave, // This projectToSave is now the result of synchronization
+        forceDialog = getCurrentPlatform() != Platform.Android
+    )
+
+    if (savedFilePath != null) {
+        println("Project saved successfully to $savedFilePath")
+    } else {
+        println("Error saving project or save was cancelled. Suggested name was $suggestedFileName")
+    }
+}
+
 
 
     fun initiateLoadProject(suggestedFilePath: String = "MyMapProject.mapany") { // filePath can be an empty string if not strictly used by all platforms for dialogs
@@ -1506,6 +1514,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
 
                     currentState.copy(
                         currentProject = loadedProject,
+                        currentProjectUri = suggestedFilePath, // This is the fileUriString passed from Android
                         tileMap = firstMap,
                         currentEditorSelection = newEditorSelection,
                         activeHierarchyItemId = newActiveHierarchyItemId,
@@ -1527,6 +1536,66 @@ class TileMapEditorViewModel : PlatformViewModel() {
         )
     }
 
+    private val _openFilePickerRequest = MutableSharedFlow<Unit>() // For Android to observe
+    val openFilePickerRequest: SharedFlow<Unit> = _openFilePickerRequest.asSharedFlow()
 
+    /**
+     * Call this function from the UI (e.g., a button click) to request
+     * that the platform (specifically Android in this case) opens a file picker.
+     */
+    @OptIn(DelicateCoroutinesApi::class)
+    fun triggerOpenFilePickerForProject() {
+        // Replace GlobalScope.launch with your ViewModel's actual CoroutineScope
+        GlobalScope.launch { // YOU MUST REPLACE GlobalScope.launch WITH YOUR VIEWMODEL'S SCOPE
+            _openFilePickerRequest.emit(Unit)
+        }
+    }
 
+    /**
+     * This function should be called from the Android UI after the user has selected
+     * a file URI from the Storage Access Framework.
+     *
+     * @param fileUriString The URI of the picked file, as a String.
+     */
+    fun processPickedProjectFile(fileUriString: String) {
+        // The existing loadProject expect fun takes a filePath.
+        // On Android, this filePath will now be the UriString.
+        // The actual loadProject for Android was updated to log and expect a UriString.
+        // It will need further platform-specific work in FileLoader.android.kt
+        // to actually read from the content URI using a ContentResolver.
+        initiateLoadProject(fileUriString)
+    }
+
+}
+
+private fun synchronizeMapInProject(
+    project: MapProject?,
+    mapToSync: TileMap?
+): MapProject? {
+    if (project == null) {
+        println("[EditorViewModel.synchronizeMapInProject] Project is null. Cannot synchronize.")
+        return null
+    }
+    if (mapToSync == null) {
+        // If there's no map to sync, return the project as is.
+        println("[EditorViewModel.synchronizeMapInProject] mapToSync is null. Returning project as is.")
+        return project
+    }
+
+    val mapIndex = project.maps.indexOfFirst { it.id == mapToSync.id }
+
+    if (mapIndex != -1) {
+        // The map to sync was found in the project's list. Replace it.
+        val updatedMaps = project.maps.toMutableList().apply {
+            this[mapIndex] = mapToSync
+        }
+        println("[EditorViewModel.synchronizeMapInProject] Synchronized map with ID ${mapToSync.id} in project's map list.")
+        return project.copy(maps = updatedMaps.toList())
+    } else {
+        // The mapToSync (by ID) was not found in the project's current list of maps.
+        // This could be problematic. For now, logging a warning and returning the project as is.
+        // If this map *should* have been in the project, this indicates a potential logic error elsewhere.
+        println("[EditorViewModel.synchronizeMapInProject] WARNING: Map with ID ${mapToSync.id} not found in project's map list. Project returned without synchronizing this map.")
+        return project
+    }
 }

@@ -11,7 +11,7 @@ import org.menagerie.tilemap.model.TileShape
 import org.menagerie.tilemap.model.composeGlobalTileId
 import org.menagerie.tilemap.model.extractLocalTileId
 import org.menagerie.tilemap.model.extractTileSetId
-import org.menagerie.tilemap.view.toolbarViews.EditorTool
+import org.menagerie.tilemap.view.toolbarViews.TileTool
 
 // Result data class for canvas actions that modify the map
 data class CanvasMapUpdateResult(
@@ -185,7 +185,7 @@ class CanvasViewModel {
         layerIdFromCanvas: Int, // For eyedropper, might be different from active layer if picking
         xInLayerGrid: Int,
         yInLayerGrid: Int,
-        currentTool: EditorTool,
+        currentTool: TileTool,
         currentBrushId: Int,
         isTerrainEditorFocused: Boolean,
         currentTerrain: Terrain?,
@@ -194,7 +194,7 @@ class CanvasViewModel {
         strokeComesFrom: StrokeDirection? = null
     ): CanvasMapUpdateResult {
 
-        if (currentTool != EditorTool.AUTOTILE_BRUSH && isTerrainEditorFocused && currentTerrain != null) {
+        if (currentTool != TileTool.AUTOTILE_BRUSH && isTerrainEditorFocused && currentTerrain != null) {
             return CanvasMapUpdateResult(null, error = "Painting with tiles disabled while Terrain Editor is active.")
         }
 
@@ -203,10 +203,10 @@ class CanvasViewModel {
             return CanvasMapUpdateResult(null, error = "Active layer not found.")
         }
 
-        if (!activeLayer.isVisible && currentTool != EditorTool.EYEDROPPER && currentTool != EditorTool.AUTOTILE_BRUSH) {
+        if (!activeLayer.isVisible && currentTool != TileTool.EYEDROPPER && currentTool != TileTool.AUTOTILE_BRUSH) {
             return CanvasMapUpdateResult(null, error = "Layer is not visible.")
         }
-        if (currentTool == EditorTool.EYEDROPPER && !activeLayer.isVisible) {
+        if (currentTool == TileTool.EYEDROPPER && !activeLayer.isVisible) {
             return CanvasMapUpdateResult(null, error = "Cannot pick from an invisible layer.")
         }
 
@@ -216,7 +216,7 @@ class CanvasViewModel {
         var newTileSetForEyedrop: TileSet? = null
 
         when (currentTool) {
-            EditorTool.AUTOTILE_BRUSH -> {
+            TileTool.AUTOTILE_BRUSH -> {
                 if (currentTerrain == null) {
                     return CanvasMapUpdateResult(null, error = "Autotile brush selected, but no terrain is active.")
                 }
@@ -244,7 +244,7 @@ class CanvasViewModel {
                     return CanvasMapUpdateResult(tileMap) 
                 }
             }
-            EditorTool.PENCIL -> {
+            TileTool.PENCIL -> {
                 if (currentBrushId != TileMap.EMPTY_TILE_ID) {
                     if (activeLayer.getTileId(xInLayerGrid, yInLayerGrid) != currentBrushId) {
                         updatedMapInstance = tileMap.withTileAt(activeLayer.id, xInLayerGrid, yInLayerGrid, currentBrushId)
@@ -255,14 +255,14 @@ class CanvasViewModel {
                      return CanvasMapUpdateResult(tileMap) 
                 }
             }
-            EditorTool.ERASER -> {
+            TileTool.ERASER -> {
                  if (activeLayer.getTileId(xInLayerGrid, yInLayerGrid) != TileMap.EMPTY_TILE_ID) {
                     updatedMapInstance = tileMap.withTileAt(activeLayer.id, xInLayerGrid, yInLayerGrid, TileMap.EMPTY_TILE_ID)
                  } else {
                     return CanvasMapUpdateResult(tileMap)
                  }
             }
-            EditorTool.EYEDROPPER -> {
+            TileTool.EYEDROPPER -> {
                 val layerToPickFrom = tileMap.getLayerById(layerIdFromCanvas) 
                 if (layerToPickFrom != null && layerToPickFrom.isVisible) {
                     val clickedTgId = layerToPickFrom.getTileId(xInLayerGrid, yInLayerGrid)
@@ -283,7 +283,8 @@ class CanvasViewModel {
                     return CanvasMapUpdateResult(null, error = "Cannot pick from this layer.")
                 }
             }
-            EditorTool.BUCKET -> {
+
+            TileTool.BUCKET -> {
                 val targetTileIdOnLayer = activeLayer.getTileId(xInLayerGrid, yInLayerGrid)
                 if (targetTileIdOnLayer == currentBrushId) {
                     return CanvasMapUpdateResult(tileMap)
@@ -324,6 +325,7 @@ class CanvasViewModel {
                 }
             }
         }
+
         return CanvasMapUpdateResult(updatedMapInstance, newBrushIdForEyedropper = newBrushForEyedrop, newTileSetForEyedropper = newTileSetForEyedrop)
     }
 

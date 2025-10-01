@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.input.pointer.pointerInput
@@ -39,27 +40,35 @@ import androidx.compose.runtime.rememberUpdatedState
 import org.menagerie.tilemap.util.icons.AppIcons
 import org.menagerie.tilemap.view.ACTION_TOOLBAR_MIN_WIDTH
 
-enum class EditorTool(val label: String) { // Added label property
-    PENCIL("Pencil Tool"),
-    ERASER("Eraser Tool"),
-    EYEDROPPER("Eyedropper Tool"),
-    BUCKET("Bucket Tool"),
-    AUTOTILE_BRUSH("Autotile Brush"); // Added label
-
+sealed interface Tool {
+    val label: String
     val icon: ImageVector
-        get() = when (this) {
-            PENCIL -> Icons.Filled.Create
-            ERASER -> AppIcons.Filled.Eraser // Assuming this is correctly defined
-            EYEDROPPER -> Icons.Filled.Colorize
-            BUCKET -> Icons.Filled.FormatColorFill
-            AUTOTILE_BRUSH -> Icons.Filled.Landscape
-        }
 }
+
+enum class TileTool(
+    override val label: String,
+    override val icon: ImageVector
+) : Tool {
+    PENCIL("Pencil Tool", Icons.Filled.Create),
+    ERASER("Eraser Tool", AppIcons.Filled.Eraser),
+    EYEDROPPER("Eyedropper Tool", Icons.Filled.Colorize),
+    BUCKET("Bucket Tool", Icons.Filled.FormatColorFill),
+    AUTOTILE_BRUSH("Autotile Brush", Icons.Filled.Landscape);
+}
+
+enum class LayerTool(
+    override val label: String,
+    override val icon: ImageVector
+) : Tool {
+    DRAG_LAYER("Drag Layer", Icons.Filled.OpenWith)
+}
+
+val editorTools: List<Tool> = TileTool.entries + LayerTool.entries
 
 @Composable
 fun EditorActionToolbar(
-    currentTool: EditorTool,
-    onToolSelected: (EditorTool) -> Unit,
+    currentTool: Tool,
+    onToolSelected: (Tool) -> Unit,
     isExpanded: Boolean,
     onToggleExpanded: () -> Unit,
     onResize: (newWidth: Dp) -> Unit,
@@ -116,7 +125,18 @@ fun EditorActionToolbar(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(horizontal = 4.dp)
                 ) {
-                    EditorTool.entries.forEach { tool -> // Use entries or values()
+                    TileTool.entries.forEach { tool -> // Use entries or values()
+                        ToolButton(
+                            icon = tool.icon,
+                            label = tool.label,
+                            isSelected = currentTool == tool,
+                            onClick = { onToolSelected(tool) }
+                        )
+                    }
+
+                    HorizontalDivider()
+
+                    LayerTool.entries.forEach { tool ->
                         ToolButton(
                             icon = tool.icon,
                             label = tool.label,
@@ -134,7 +154,7 @@ fun EditorActionToolbar(
                 ) {
                     Icon(
                         imageVector = currentTool.icon,
-                        contentDescription = "Current Tool: ${currentTool.name}",
+                        contentDescription = "Current Tool: ${currentTool.label}",
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }

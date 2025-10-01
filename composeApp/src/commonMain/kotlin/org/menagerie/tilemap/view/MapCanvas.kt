@@ -36,24 +36,38 @@ import org.menagerie.tilemap.model.canvasPixelWidth
 import org.menagerie.tilemap.model.extractLocalTileId
 import org.menagerie.tilemap.model.extractTileSetId
 import org.menagerie.tilemap.util.mapGestureHandler // Assuming this is your multiplatform gesture handler
+import org.menagerie.tilemap.view.toolbarViews.LayerTool
+import org.menagerie.tilemap.view.toolbarViews.TileTool
+import org.menagerie.tilemap.view.toolbarViews.Tool
 
 import kotlin.math.absoluteValue
+import kotlin.math.roundToInt
 
 
 @Composable
 fun MapCanvas(
     tileMap: TileMap?,
     modifier: Modifier = Modifier,
-    onTilePaint: (layerId: Int, tileX: Int, tileY: Int, currentGlobalTileId: Int) -> Unit,
+    onTileTool: (layerId: Int, tileX: Int, tileY: Int, currentGlobalTileId: Int) -> Unit,
+    onLayerTool: (updatedLayer: MapLayer) -> Unit,
     onCanvasReady: ((canvasSize: IntSize) -> Unit)? = null,
     backgroundColor: Color = MaterialTheme.colorScheme.surface,
     gridColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
     interactionMode: InputMode, // Changed parameter name and type
+    currentTool: Tool,
 ) {
     var lastReportedCanvasActualSize by remember { mutableStateOf(IntSize.Zero) }
     var lastPaintedLayerId by remember { mutableStateOf<Int?>(null) }
     var lastPaintedTileX by remember { mutableStateOf(-1) }
     var lastPaintedTileY by remember { mutableStateOf(-1) }
+
+    // --- Dragging States ---
+    var isDraggingLayer by remember { mutableStateOf(false) }
+    var draggedLayerId by remember { mutableStateOf<Int?>(null) }
+    var dragStartPointerPosition by remember { mutableStateOf(Offset.Zero) }
+    var dragStartLayerOffset by remember { mutableStateOf(IntOffset.Zero) }
+    var draggedLayerCopy by remember { mutableStateOf<MapLayer?>(null) }
+
 
     var viewOffsetX by remember { mutableStateOf(0f) }
     var viewOffsetY by remember { mutableStateOf(0f) }
@@ -223,33 +237,101 @@ fun MapCanvas(
         }
 
         val handleDrawStart: (Offset) -> Unit = { screenPosition ->
-            canvasToMapLayerTileCoordinates(screenPosition)?.let { (layerId, tileX, tileY) ->
-                val layer = currentTileMapState?.getLayerById(layerId) ?: return@let
-                val currentGid = layer.getTileId(tileX, tileY)
-                onTilePaint(layerId, tileX, tileY, currentGid)
-                lastPaintedLayerId = layerId
-                lastPaintedTileX = tileX
-                lastPaintedTileY = tileY
+            when (currentTool ) {
+                is TileTool -> {
+                    canvasToMapLayerTileCoordinates(screenPosition)?.let { (layerId, tileX, tileY) ->
+                        val layer = currentTileMapState?.getLayerById(layerId) ?: return@let
+                        val currentGid = layer.getTileId(tileX, tileY)
+                        onTileTool(layerId, tileX, tileY, currentGid)
+                        lastPaintedLayerId = layerId
+                        lastPaintedTileX = tileX
+                        lastPaintedTileY = tileY
+                    }
+                }
+
+                is LayerTool -> {
+                    currentTileMapState?.getActiveLayer()?.let { activeLayer ->
+                        if (!activeLayer.isVisible) return@let
+                        val worldX = (screenPosition.x - currentViewOffsetXState) / currentViewZoomState
+                        val worldY = (screenPosition.y - currentViewOffsetYState) / currentViewZoomState
+                        val layerBounds = Rect(
+                            left = activeLayer.offsetX.toFloat(),
+                            top = activeLayer.offsetY.toFloat(),
+                            right = (activeLayer.offsetX + activeLayer.layerPixelWidth).toFloat(),
+                            bottom = (activeLayer.offsetY + activeLayer.layerPixelHeight).toFloat()
+                        )
+                        if (layerBounds.contains(Offset(worldX, worldY))) {
+                            isDraggingLayer = true
+                            draggedLayerId = activeLayer.id
+                            dragStartPointerPosition = screenPosition
+                            dragStartLayerOffset = IntOffset(activeLayer.offsetX, activeLayer.offsetY)
+                            draggedLayerCopy = activeLayer.copy() // Create the temporary copy
+                        }
+                    }
+                }
             }
         }
 
         val handleDraw: (Offset) -> Unit = { screenPosition ->
-            canvasToMapLayerTileCoordinates(screenPosition)?.let { (layerId, tileX, tileY) ->
-                val layer = currentTileMapState?.getLayerById(layerId) ?: return@let
-                val currentGid = layer.getTileId(tileX, tileY)
-                if (layerId != lastPaintedLayerId || tileX != lastPaintedTileX || tileY != lastPaintedTileY) {
-                    onTilePaint(layerId, tileX, tileY, currentGid)
-                    lastPaintedLayerId = layerId
-                    lastPaintedTileX = tileX
-                    lastPaintedTileY = tileY
+            when (val tool = currentTool) {
+                is TileTool -> {
+                    canvasToMapLayerTileCoordinates(screenPosition)?.let { (layerId, tileX, tileY) ->
+                        val layer = currentTileMapState?.getLayerById(layerId) ?: return@let
+                        val currentGid = layer.getTileId(tileX, tileY)
+                        if (layerId != lastPaintedLayerId || tileX != lastPaintedTileX || tileY != lastPaintedTileY) {
+                            onTileTool(layerId, tileX, tileY, currentGid)
+                            lastPaintedLayerId = layerId
+                            lastPaintedTileX = tileX
+                            lastPaintedTileY = tileY
+                        }
+                    }
+                }
+
+                is LayerTool -> {
+                    if (isDraggingLayer && draggedLayerId != null) {
+                        val delta = screenPosition - dragStartPointerPosition
+                        val worldDeltaX = (delta.x / currentViewZoomState).roundToInt()
+                        val worldDeltaY = (delta.y / currentViewZoomState).roundToInt()
+
+                        val newOffsetX = dragStartLayerOffset.x + worldDeltaX
+                        val newOffsetY = dragStartLayerOffset.y + worldDeltaY
+
+                        // Update the temporary copy instead of calling the callback
+                        draggedLayerCopy = draggedLayerCopy?.copy(
+                            offsetX = newOffsetX,
+                            offsetY = newOffsetY
+                        )
+                    }
                 }
             }
         }
 
         val handleDrawEnd: () -> Unit = {
+            // --- New Drag-End Logic ---
+            if (isDraggingLayer && draggedLayerCopy != null && currentTileMapState != null) {
+                val finalLayer = draggedLayerCopy!!
+                val map = currentTileMapState
+                val layerPixelWidth = finalLayer.layerGridWidth * finalLayer.tilePixelWidth
+                val layerPixelHeight = finalLayer.layerGridHeight * finalLayer.tilePixelHeight
+
+                val isValidDrop = finalLayer.offsetX >= 0 &&
+                        finalLayer.offsetY >= 0 &&
+                        (finalLayer.offsetX + layerPixelWidth) <= map.mapWidth &&
+                        (finalLayer.offsetY + layerPixelHeight) <= map.mapHeight
+
+                if (isValidDrop) {
+                    onLayerTool(finalLayer)
+                }
+                // If not valid, we do nothing, effectively reverting the drag.
+            }
+
+            // --- Reset All States ---
             lastPaintedLayerId = null
             lastPaintedTileX = -1
             lastPaintedTileY = -1
+            isDraggingLayer = false
+            draggedLayerId = null
+            draggedLayerCopy = null // Also reset the temporary layer
         }
 
         val gestureHandlerModifier = Modifier.mapGestureHandler(
@@ -354,6 +436,56 @@ fun MapCanvas(
                         if (activeBitmap.width > 0 && activeBitmap.height > 0) {
                             drawImage(activeBitmap)
                         }
+
+                        // --- START: GHOST LAYER & BOUNDARY DRAWING ---
+                        if (isDraggingLayer && draggedLayerCopy != null && tileMapData != null) {
+                            // Re-apply the same transformations used for the main map drawing
+                            // to ensure our overlay is positioned correctly.
+                            translate(left = offsetX + contentBoundingBox.left * zoom, top = offsetY + contentBoundingBox.top * zoom) {
+                                scale(scale = zoom, pivot = Offset.Zero) {
+
+                                    // Draw the semi-transparent "ghost" of the layer being dragged
+                                    val ghostLayer = draggedLayerCopy!!
+                                    val ghostViewport = Rect(
+                                        left = (-offsetX/zoom) - contentBoundingBox.left,
+                                        top = (-offsetY/zoom) - contentBoundingBox.top,
+                                        right = (cacheDrawSize.width - offsetX)/zoom - contentBoundingBox.left,
+                                        bottom = (cacheDrawSize.height - offsetY)/zoom - contentBoundingBox.top
+                                    ).translate(-ghostLayer.offsetX + contentBoundingBox.left, -ghostLayer.offsetY + contentBoundingBox.top)
+
+                                    drawMapLayerInternal(
+                                        layer = ghostLayer,
+                                        tileSets = tileMapData.tileSets,
+                                        viewportInLayerRenderSpace = ghostViewport,
+                                        layerAlpha = 0.5f, // Make the ghost layer semi-transparent
+                                        mapContentOriginX = contentBoundingBox.left,
+                                        mapContentOriginY = contentBoundingBox.top,
+                                        currentViewZoom = zoom
+                                    )
+
+                                    // Draw a grid for the ghost layer to show its bounds
+                                    drawMapGridInternal(
+                                        layerToDrawGridFor = ghostLayer,
+                                        gridColor = Color.White, // A contrasting color for the grid
+                                        viewportInLayerRenderSpace = ghostViewport,
+                                        currentViewZoom = zoom,
+                                        mapContentOriginX = contentBoundingBox.left,
+                                        mapContentOriginY = contentBoundingBox.top
+                                    )
+
+                                    // Draw the red boundary box for the entire map
+                                    drawRect(
+                                        color = Color.Red,
+                                        topLeft = Offset.Zero, // Map content starts at world 0,0
+                                        size = Size(tileMapData.mapWidth.toFloat(), tileMapData.mapHeight.toFloat()),
+                                        style = Stroke(width = (2f / zoom).coerceIn(0.5f, 4f)), // Make stroke width zoom-independent
+                                        alpha = 0.8f
+                                    )
+                                }
+                            }
+                        }
+                        // --- END: GHOST LAYER & BOUNDARY DRAWING ---
+
                         drawContent()
                     }
                 }

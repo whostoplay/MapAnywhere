@@ -306,13 +306,17 @@ fun TileMapEditorView(
                         .fillMaxWidth()
                         .padding(bottom = 8.dp)
                         .background(MaterialTheme.colorScheme.surfaceDim),
-                    onTilePaint = { layerId, x, y, previousGid ->
+                    onTileTool = { layerId, x, y, previousGid ->
                         viewModel.paintTile(layerId, x, y)
+                    },
+                    onLayerTool = { updatedLayer ->
+                        viewModel.updateLayer(updatedLayer)
                     },
                     onCanvasReady = { canvasSize -> viewModel.onCanvasReady(canvasSize) },
                     backgroundColor = MaterialTheme.colorScheme.background,
                     gridColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     interactionMode = currentInputMode,
+                    currentTool = uiState.currentTool,
                 )
 
                 Column(

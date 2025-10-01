@@ -20,10 +20,11 @@ import org.menagerie.tilemap.model.DEFAULT_LAYER_GRID_WIDTH
 import org.menagerie.tilemap.model.EditorSelection
 import org.menagerie.tilemap.model.EditorSelection.*
 import org.menagerie.tilemap.model.LayerProperties
+import org.menagerie.tilemap.model.MapLayer
 import org.menagerie.tilemap.model.MapProject
 import org.menagerie.tilemap.model.PROJECT_VERSION
 import org.menagerie.tilemap.model.Platform
-import org.menagerie.tilemap.view.toolbarViews.EditorTool
+import org.menagerie.tilemap.view.toolbarViews.Tool
 import org.menagerie.tilemap.view.HierarchyItemType
 import org.menagerie.tilemap.model.PropertyUpdateAction
 import org.menagerie.tilemap.model.Terrain
@@ -32,6 +33,7 @@ import org.menagerie.tilemap.model.TileSet
 import org.menagerie.tilemap.model.getCurrentPlatform
 import org.menagerie.tilemap.util.loadProject
 import org.menagerie.tilemap.util.saveProject
+import org.menagerie.tilemap.view.toolbarViews.TileTool
 
 
 // ViewModel specific defaults
@@ -56,7 +58,7 @@ data class TerrainBaseTileSetChangeRequestState(
 data class TileMapEditorUiState(
     val currentProject: MapProject? = null,
     val tileMap: TileMap? = null,
-    val currentTool: EditorTool = EditorTool.PENCIL,
+    val currentTool: Tool = TileTool.PENCIL,
     val currentBrushId: Int = TileMap.Companion.EMPTY_TILE_ID,
     val currentTileSet: TileSet? = null,
     val currentTerrain: Terrain? = null,
@@ -219,7 +221,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
         }
     }
 
-    fun selectTool(tool: EditorTool) {
+    fun selectTool(tool: Tool) {
         lastPaintedAutotileCoords = null
         _uiState.update { it.copy(currentTool = tool) }
     }
@@ -231,7 +233,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
 
         val currentTool = currentState.currentTool
         val currentCoords = Pair(xInLayerGrid, yInLayerGrid)
-        val previousCoordsToUpdate = if (currentTool == EditorTool.AUTOTILE_BRUSH) {
+        val previousCoordsToUpdate = if (currentTool == TileTool.AUTOTILE_BRUSH) {
             lastPaintedAutotileCoords
         } else {
             null
@@ -239,7 +241,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
 
         // --- Determine stroke continuation for the CURRENT tile ---
         val isContinuingCurrentStroke =
-            currentTool == EditorTool.AUTOTILE_BRUSH && previousCoordsToUpdate != null && previousCoordsToUpdate != currentCoords
+            currentTool == TileTool.AUTOTILE_BRUSH && previousCoordsToUpdate != null && previousCoordsToUpdate != currentCoords
         val strokeDirectionForCurrentTile: StrokeDirection? = if (isContinuingCurrentStroke) {
             // previousCoordsToUpdate is guaranteed non-null here by isContinuingCurrentStroke logic
             val prevX = previousCoordsToUpdate.first
@@ -272,7 +274,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
             layerIdFromCanvas = layerIdFromCanvas,
             xInLayerGrid = xInLayerGrid,
             yInLayerGrid = yInLayerGrid,
-            currentTool = currentTool,
+            currentTool = currentTool as TileTool,
             currentBrushId = currentState.currentBrushId,
             isTerrainEditorFocused = currentState.isTerrainEditorFocused,
             currentTerrain = currentState.currentTerrain,
@@ -286,7 +288,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
         var mapForUi = mapAfterFirstPaint
 
         // --- 2. Conditionally Paint Previous Tile (AUTOTILE_BRUSH only) ---
-        if (currentTool == EditorTool.AUTOTILE_BRUSH &&
+        if (currentTool == TileTool.AUTOTILE_BRUSH &&
             previousCoordsToUpdate != null &&
             previousCoordsToUpdate != currentCoords
         ) {
@@ -297,7 +299,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
                 layerIdFromCanvas = layerIdFromCanvas, // Use the same layerId as the current paint
                 xInLayerGrid = prevX,
                 yInLayerGrid = prevY,
-                currentTool = EditorTool.AUTOTILE_BRUSH,
+                currentTool = TileTool.AUTOTILE_BRUSH,
                 currentBrushId = currentState.currentBrushId,
                 isTerrainEditorFocused = currentState.isTerrainEditorFocused,
                 currentTerrain = currentState.currentTerrain,
@@ -312,7 +314,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
         }
 
         // --- 3. Update lastPaintedAutotileCoords for AUTOTILE_BRUSH ---
-        if (currentTool == EditorTool.AUTOTILE_BRUSH) {
+        if (currentTool == TileTool.AUTOTILE_BRUSH) {
             lastPaintedAutotileCoords = currentCoords
         } else {
             lastPaintedAutotileCoords = null
@@ -325,11 +327,11 @@ class TileMapEditorViewModel : PlatformViewModel() {
 
             if (overallError != null) {
                 newUiState = newUiState.copy(paletteError = overallError)
-            } else if (firstPaintResult.error == null && currentTool != EditorTool.EYEDROPPER) {
+            } else if (firstPaintResult.error == null && currentTool != TileTool.EYEDROPPER) {
                 newUiState = newUiState.copy(paletteError = null)
             }
 
-            if (currentTool == EditorTool.EYEDROPPER) {
+            if (currentTool == TileTool.EYEDROPPER) {
                 if (firstPaintResult.newBrushIdForEyedropper != null && firstPaintResult.newTileSetForEyedropper != null) {
                     val paletteResult = paletteViewModel.handlePaletteTileSelected(
                         firstPaintResult.newBrushIdForEyedropper,
@@ -344,7 +346,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
                                 ts
                             )
                         } ?: newUiState.currentEditorSelection,
-                        currentTool = EditorTool.PENCIL,
+                        currentTool = TileTool.PENCIL,
                         paletteError = paletteResult.error ?: overallError,
                         isRequestingNewTileSetLoad = false,
                         isTerrainEditorFocused = false
@@ -355,6 +357,19 @@ class TileMapEditorViewModel : PlatformViewModel() {
             }
             newUiState
         }
+    }
+
+    fun updateLayer(layer: MapLayer) {_uiState.update { currentState ->
+        val currentMap = currentState.tileMap ?: return@update currentState
+
+        val updatedMap = currentMap.withUpdatedLayerProperties(
+            layerId = layer.id,
+            newOffsetX = layer.offsetX,
+            newOffsetY = layer.offsetY
+        )
+
+        currentState.copy(tileMap = updatedMap)
+    }
     }
 
 

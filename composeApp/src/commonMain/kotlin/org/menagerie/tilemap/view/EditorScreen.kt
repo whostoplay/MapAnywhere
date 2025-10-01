@@ -309,7 +309,7 @@ fun TileMapEditorView(
                     onTileTool = { layerId, x, y, previousGid ->
                         viewModel.paintTile(layerId, x, y)
                     },
-                    onLayerTool = { updatedLayer ->
+                    onDragLayerTool = { updatedLayer ->
                         viewModel.updateLayer(updatedLayer)
                     },
                     onCanvasReady = { canvasSize -> viewModel.onCanvasReady(canvasSize) },

@@ -36,7 +36,7 @@ import org.menagerie.tilemap.model.canvasPixelWidth
 import org.menagerie.tilemap.model.extractLocalTileId
 import org.menagerie.tilemap.model.extractTileSetId
 import org.menagerie.tilemap.util.mapGestureHandler // Assuming this is your multiplatform gesture handler
-import org.menagerie.tilemap.view.toolbarViews.LayerTool
+import org.menagerie.tilemap.view.toolbarViews.DragLayerTool
 import org.menagerie.tilemap.view.toolbarViews.TileTool
 import org.menagerie.tilemap.view.toolbarViews.Tool
 
@@ -49,7 +49,7 @@ fun MapCanvas(
     tileMap: TileMap?,
     modifier: Modifier = Modifier,
     onTileTool: (layerId: Int, tileX: Int, tileY: Int, currentGlobalTileId: Int) -> Unit,
-    onLayerTool: (updatedLayer: MapLayer) -> Unit,
+    onDragLayerTool: (updatedLayer: MapLayer) -> Unit,
     onCanvasReady: ((canvasSize: IntSize) -> Unit)? = null,
     backgroundColor: Color = MaterialTheme.colorScheme.surface,
     gridColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
@@ -249,7 +249,7 @@ fun MapCanvas(
                     }
                 }
 
-                is LayerTool -> {
+                is DragLayerTool -> {
                     currentTileMapState?.getActiveLayer()?.let { activeLayer ->
                         if (!activeLayer.isVisible) return@let
                         val worldX = (screenPosition.x - currentViewOffsetXState) / currentViewZoomState
@@ -287,14 +287,40 @@ fun MapCanvas(
                     }
                 }
 
-                is LayerTool -> {
+                is DragLayerTool -> {
                     if (isDraggingLayer && draggedLayerId != null) {
                         val delta = screenPosition - dragStartPointerPosition
                         val worldDeltaX = (delta.x / currentViewZoomState).roundToInt()
                         val worldDeltaY = (delta.y / currentViewZoomState).roundToInt()
 
-                        val newOffsetX = dragStartLayerOffset.x + worldDeltaX
-                        val newOffsetY = dragStartLayerOffset.y + worldDeltaY
+                        val newOffsetX: Int
+                        val newOffsetY: Int
+
+                        when (tool) {
+                            DragLayerTool.DRAG_BY_TILE -> {
+                                val layer = draggedLayerCopy
+                                // Ensure we have a layer and its tiles have dimensions to snap to
+                                if (layer != null && layer.tilePixelWidth > 0 && layer.tilePixelHeight > 0) {
+                                    // First, calculate the total desired offset by adding the drag delta
+                                    val totalDesiredX = dragStartLayerOffset.x + worldDeltaX
+                                    val totalDesiredY = dragStartLayerOffset.y + worldDeltaY
+
+                                    // Then, snap that final target position to the tile grid.
+                                    // This ensures that any initial non-grid-aligned offset is corrected on the first move.
+                                    newOffsetX = (totalDesiredX.toFloat() / layer.tilePixelWidth).roundToInt() * layer.tilePixelWidth
+                                    newOffsetY = (totalDesiredY.toFloat() / layer.tilePixelHeight).roundToInt() * layer.tilePixelHeight
+                                } else {
+                                    // Fallback to pixel-based dragging if tile sizes are invalid
+                                    newOffsetX = dragStartLayerOffset.x + worldDeltaX
+                                    newOffsetY = dragStartLayerOffset.y + worldDeltaY
+                                }
+                            }
+                            DragLayerTool.DRAG_LAYER -> {
+                                // Default pixel-by-pixel dragging
+                                newOffsetX = dragStartLayerOffset.x + worldDeltaX
+                                newOffsetY = dragStartLayerOffset.y + worldDeltaY
+                            }
+                        }
 
                         // Update the temporary copy instead of calling the callback
                         draggedLayerCopy = draggedLayerCopy?.copy(
@@ -320,7 +346,7 @@ fun MapCanvas(
                         (finalLayer.offsetY + layerPixelHeight) <= map.mapHeight
 
                 if (isValidDrop) {
-                    onLayerTool(finalLayer)
+                    onDragLayerTool(finalLayer)
                 }
                 // If not valid, we do nothing, effectively reverting the drag.
             }

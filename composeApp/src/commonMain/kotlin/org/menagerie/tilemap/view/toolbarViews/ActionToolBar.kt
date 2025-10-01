@@ -1,7 +1,9 @@
 package org.menagerie.tilemap.view.toolbarViews
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import org.menagerie.tilemap.util.icons.Eraser // Assuming AppIcons.Filled.Eraser is related or this is for something else
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,12 +33,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material3.DividerDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import org.menagerie.tilemap.util.icons.AppIcons
 import org.menagerie.tilemap.view.ACTION_TOOLBAR_MIN_WIDTH
 
@@ -56,14 +64,15 @@ enum class TileTool(
     AUTOTILE_BRUSH("Autotile Brush", Icons.Filled.Landscape);
 }
 
-enum class LayerTool(
+enum class DragLayerTool(
     override val label: String,
     override val icon: ImageVector
 ) : Tool {
-    DRAG_LAYER("Drag Layer", Icons.Filled.OpenWith)
+    DRAG_LAYER("Drag Layer", Icons.Filled.OpenWith),
+    DRAG_BY_TILE("Drag Layer By Tile", Icons.Filled.GridOn)
 }
 
-val editorTools: List<Tool> = TileTool.entries + LayerTool.entries
+val editorTools: List<Tool> = TileTool.entries + DragLayerTool.entries
 
 @Composable
 fun EditorActionToolbar(
@@ -136,14 +145,11 @@ fun EditorActionToolbar(
 
                     HorizontalDivider()
 
-                    LayerTool.entries.forEach { tool ->
-                        ToolButton(
-                            icon = tool.icon,
-                            label = tool.label,
-                            isSelected = currentTool == tool,
-                            onClick = { onToolSelected(tool) }
-                        )
-                    }
+                    // Replace the old loop with the new dropdown button
+                    DropDownToolButton(
+                        tools = DragLayerTool.entries,
+                        currentTool = currentTool,
+                        onToolSelected = onToolSelected)
                 }
             } else {
                 Box(
@@ -209,5 +215,64 @@ private fun ToolButton(
             tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
             else MaterialTheme.colorScheme.onSurface
         )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DropDownToolButton(
+    tools: List<Tool>,
+    currentTool: Tool,
+    onToolSelected: (Tool) -> Unit,    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    val displayedTool = tools.find { it == currentTool } ?: tools.first()
+    val isGroupSelected = tools.any { it == currentTool }
+
+    Box(modifier = modifier) {
+        // This Box is now the button.
+        // onClick handles the tap, onLongClick handles the long-press.
+        Box(
+            modifier = Modifier
+                .combinedClickable(
+                    onClick = { onToolSelected(displayedTool) },
+                    onLongClick = { expanded = true }
+                )
+                .background(
+                    if (isGroupSelected) MaterialTheme.colorScheme.primaryContainer
+                    else Color.Transparent,
+                    shape = MaterialTheme.shapes.medium
+                )
+                .padding(8.dp)
+        ) {
+            Icon(
+                imageVector = displayedTool.icon,
+                contentDescription = displayedTool.label,
+                tint = if (isGroupSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                else MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            tools.forEach { tool ->
+                DropdownMenuItem(
+                    text = { Text(tool.label) },
+                    onClick = {
+                        onToolSelected(tool)
+                        expanded = false
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = tool.icon,
+                            contentDescription = tool.label
+                        )
+                    }
+                )
+            }
+        }
     }
 }

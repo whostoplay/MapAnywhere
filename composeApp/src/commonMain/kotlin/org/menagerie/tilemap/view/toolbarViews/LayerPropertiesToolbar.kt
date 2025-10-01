@@ -35,6 +35,8 @@ import org.menagerie.tilemap.model.TileShape
 fun LayerPropertiesView(
     layer: MapLayer,
     onPropertyChanged: (action: PropertyUpdateAction) -> Unit,
+    mapWidth: Int,
+    mapHeight: Int,
     modifier: Modifier = Modifier
 ) {
     var layerNameInput by remember(layer.id, layer.name) { mutableStateOf(layer.name) }
@@ -67,6 +69,13 @@ fun LayerPropertiesView(
     var gridHeightInput by remember(layer.id, currentGridHeight) { mutableStateOf(currentGridHeight.toString()) }
     var gridDimensionsValidationError by remember { mutableStateOf<String?>(null) }
 
+    // --- Layer Offset States (New) ---
+    val currentOffsetX = layer.offsetX
+    val currentOffsetY = layer.offsetY
+    var offsetXInput by remember(layer.id, currentOffsetX) { mutableStateOf(currentOffsetX.toString()) }
+    var offsetYInput by remember(layer.id, currentOffsetY) { mutableStateOf(currentOffsetY.toString()) }
+    var offsetValidationError by remember { mutableStateOf<String?>(null) }
+
 
     // --- Focus Requesters ---
     val layerNameFR = remember { FocusRequester() }
@@ -79,6 +88,9 @@ fun LayerPropertiesView(
     val tilePixelHeightFR = remember { FocusRequester() }      // For rectangle height
     val applyTilePixelSizeFR = remember { FocusRequester() }
     val firstFocusTarget = layerNameFR
+    val offsetXFR = remember { FocusRequester() }
+    val offsetYFR = remember { FocusRequester() }
+    val applyOffsetFR = remember { FocusRequester() }
 
     // This LaunchedEffect synchronizes the local UI state if the 'layer' prop changes from outside
     LaunchedEffect(
@@ -89,7 +101,9 @@ fun LayerPropertiesView(
         currentTilePixelHeight,
         currentTileShape,
         currentGridWidth,
-        currentGridHeight
+        currentGridHeight,
+        currentOffsetX, // Add currentOffsetX
+        currentOffsetY  // Add currentOffsetY
     ) {
         layerNameInput = layer.name
         layerIsVisibleSwitch = layer.isVisible
@@ -105,7 +119,15 @@ fun LayerPropertiesView(
         gridWidthInput = currentGridWidth.toString()
         gridHeightInput = currentGridHeight.toString()
         gridDimensionsValidationError = null
+
+        // Add reset for offset states
+        offsetXInput = currentOffsetX.toString()
+        offsetYInput = currentOffsetY.toString()
+        offsetValidationError = null
     }
+
+
+
 
     LaunchedEffect(Unit) { // Request initial focus
         try {
@@ -269,7 +291,7 @@ fun LayerPropertiesView(
                 .focusRequester(applyGridSizeFR)
                 .focusProperties {
                     previous = gridHeightFR
-                    next = tileShapeDropdownFR // Next is the Tile Shape dropdown
+                    next = offsetXFR // Next is the Tile Shape dropdown
                 }
                 .onPreviewKeyEvent { handleTabNavigation(it, gridHeightFR, tileShapeDropdownFR) }
         ) {
@@ -284,6 +306,124 @@ fun LayerPropertiesView(
             color = DividerDefaults.color
         )
         // --- End of Layer Grid Dimensions Section ---
+
+        // --- Layer Offset Section ---
+        Text(
+            "Layer Offset (pixels):",
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+        ) {
+            OutlinedTextField(
+                value = offsetXInput,
+                onValueChange = {
+                    offsetXInput = it.filter { char -> char.isDigit() || char == '-' }
+                    offsetValidationError = null
+                },
+                label = { Text("Offset X") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                isError = offsetValidationError != null,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 4.dp)
+                    .focusRequester(offsetXFR)
+                    .focusProperties {
+                        previous = applyGridSizeFR
+                        next = offsetYFR
+                    }
+                    .onPreviewKeyEvent { handleTabNavigation(it, applyGridSizeFR, offsetYFR) }
+            )
+            Text("x", modifier = Modifier.padding(horizontal = 4.dp))
+            OutlinedTextField(
+                value = offsetYInput,
+                onValueChange = {
+                    offsetYInput = it.filter { char -> char.isDigit() || char == '-' }
+                    offsetValidationError = null
+                },
+                label = { Text("Offset Y") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                isError = offsetValidationError != null,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 4.dp)
+                    .focusRequester(offsetYFR)
+                    .focusProperties {
+                        previous = offsetXFR
+                        next = applyOffsetFR
+                    }
+                    .onPreviewKeyEvent { handleTabNavigation(it, offsetXFR, applyOffsetFR) }
+            )
+        }
+        offsetValidationError?.let {
+            Text(
+                text = it,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 4.dp, bottom = 4.dp).fillMaxWidth()
+            )
+        }
+        Button(
+            onClick = {
+                val newOffsetX = offsetXInput.toIntOrNull()
+                val newOffsetY = offsetYInput.toIntOrNull()
+
+                // Calculate layer pixel dimensions. These are calculated properties on MapLayer.
+                val layerPixelWidth = layer.layerGridWidth * layer.tilePixelWidth
+                val layerPixelHeight = layer.layerGridHeight * layer.tilePixelHeight
+
+                when {
+                    newOffsetX == null || newOffsetY == null -> {
+                        offsetValidationError = "Offsets must be valid integer numbers."
+                    }
+                    newOffsetX < 0 || newOffsetY < 0 -> {
+                        offsetValidationError = "Offsets cannot be negative."
+                    }
+                    // Use mapWidth and mapHeight for validation
+                    (newOffsetX + layerPixelWidth) > mapWidth -> {
+                        offsetValidationError = "Layer exceeds map's right boundary."
+                    }
+                    (newOffsetY + layerPixelHeight) > mapHeight -> {
+                        offsetValidationError = "Layer exceeds map's bottom boundary."
+                    }
+                    else -> {
+                        offsetValidationError = null
+                        onPropertyChanged(
+                            PropertyUpdateAction.UpdateLayerOffset(
+                                layerId = layer.id,
+                                newOffsetX = newOffsetX,
+                                newOffsetY = newOffsetY
+                            )
+                        )
+                    }
+                }
+            },
+            modifier = Modifier
+                .padding(top = 8.dp, bottom = 8.dp)
+                .fillMaxWidth()
+                .focusRequester(applyOffsetFR)
+                .focusProperties {
+                    previous = offsetYFR
+                    next = tileShapeDropdownFR
+                }
+                .onPreviewKeyEvent { handleTabNavigation(it, offsetYFR, tileShapeDropdownFR) }
+        ) {
+            Icon(Icons.Filled.Done, contentDescription = "Apply Layer Offset")
+            Spacer(Modifier.width(8.dp))
+            Text("Apply Layer Offset")
+        }
+
+        HorizontalDivider(
+            modifier = Modifier.padding(vertical = 16.dp),
+            thickness = DividerDefaults.Thickness,
+            color = DividerDefaults.color
+        )
+        // --- End of Layer Offset Section ---
+
 
         Text(
             "Tile Pixel Dimensions:",

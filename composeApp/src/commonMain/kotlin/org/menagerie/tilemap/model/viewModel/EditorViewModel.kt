@@ -21,6 +21,7 @@ import org.menagerie.tilemap.model.EditorSelection
 import org.menagerie.tilemap.model.EditorSelection.*
 import org.menagerie.tilemap.model.LayerProperties
 import org.menagerie.tilemap.model.MapProject
+import org.menagerie.tilemap.model.PROJECT_VERSION
 import org.menagerie.tilemap.model.Platform
 import org.menagerie.tilemap.view.toolbarViews.EditorTool
 import org.menagerie.tilemap.view.HierarchyItemType
@@ -88,60 +89,14 @@ class TileMapEditorViewModel : PlatformViewModel() {
     private val propertiesViewModel = PropertiesViewModel()
     private val canvasViewModel = CanvasViewModel()
 
-    private val _saveAsFilePickerRequest = MutableSharedFlow<String?>() // String for suggestedFileName
+    private val _saveAsFilePickerRequest =
+        MutableSharedFlow<String?>() // String for suggestedFileName
     val saveAsFilePickerRequest: SharedFlow<String?> = _saveAsFilePickerRequest.asSharedFlow()
 
 
     init {
         createNewProject()
     }
-
-
-    @OptIn(DelicateCoroutinesApi::class) // Required for GlobalScope.launch
-    fun triggerSaveAsFilePicker(suggestedFileName: String?) {
-        GlobalScope.launch {
-            _saveAsFilePickerRequest.emit(suggestedFileName)
-        }
-    }
-
-    @OptIn(DelicateCoroutinesApi::class) // For GlobalScope.launch, if not already present class-wide
-    fun saveProjectToUri(uriString: String) {
-        GlobalScope.launch { // Or an appropriate CoroutineScope if you have one configured
-            val activeMapFromState = _uiState.value.tileMap
-            val projectToActuallySave = synchronizeMapInProject(_uiState.value.currentProject, activeMapFromState)
-
-            if (projectToActuallySave == null) {
-                // Handle error: No project to save (either initially or after sync attempt)
-                _uiState.update { it.copy(paletteError = "No project to save or project became invalid.") }
-                return@launch
-            }
-
-            val savedPathOrUri = saveProject(
-                currentFilePath = uriString,
-                project = projectToActuallySave, // Use the synchronized project
-                forceDialog = false
-            )
-
-
-            if (savedPathOrUri != null) {
-                _uiState.update {
-                    it.copy(
-                        currentProjectUri = savedPathOrUri,
-                        paletteError = null, // Clear any previous error
-                        transientPaletteSuccessMessage = "Project saved successfully."
-                    )
-                }
-                // Clear success message after a delay if desired
-                // kotlinx.coroutines.delay(3000)
-                // _uiState.update { it.copy(transientPaletteSuccessMessage = null) }
-            } else {
-                _uiState.update {
-                    it.copy(paletteError = "Failed to save project to the selected location.")
-                }
-            }
-        }
-    }
-
 
     fun createNewProject(
         initialDefaultLayerGridWidth: Int = DEFAULT_LAYER_GRID_WIDTH,
@@ -159,8 +114,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
 
         // 2. Create the MapProject
         val newProject = MapProject(
-            // TODO: Determine how to set projectVersion, e.g., from a build config or constant
-            projectVersion = "0.0.1", // Placeholder version
+            projectVersion = PROJECT_VERSION, // Placeholder version
             nextMapIdCounter = 1,
             maps = listOf(firstMap)
         )
@@ -1391,47 +1345,102 @@ class TileMapEditorViewModel : PlatformViewModel() {
     }
 
 
-// I/O
-fun saveCurrentProject(suggestedFileName: String) {
-    // val activeTileMap = _uiState.value.tileMap // This line is fine, or use activeMapFromState directly
-
-    // Get the project and active map from the current state
-    val currentProjectFromState = _uiState.value.currentProject
-    val activeMapFromState = _uiState.value.tileMap
-
-    // Ensure the active map's latest state is reflected in the project object we intend to save
-    val projectToSave = synchronizeMapInProject(currentProjectFromState, activeMapFromState)
-
-    // ---- START DETAILED DIAGNOSTIC LOGGING ----
-    println("[EditorViewModel.saveCurrentProject] Attempting to save project.")
-    if (projectToSave == null) {
-        println("[EditorViewModel.saveCurrentProject] projectToSave is NULL after synchronization. Nothing to save.")
-        // TODO: Handle case where there is no project to save (e.g., show a message)
-        println("No project to save.")
-        return // Return early if nothing to save
-    } else {
-        // ... (existing diagnostic logging using projectToSave) ...
+    // I/O
+    @OptIn(DelicateCoroutinesApi::class) // Required for GlobalScope.launch
+    fun triggerSaveAsFilePicker(suggestedFileName: String?) {
+        GlobalScope.launch {
+            _saveAsFilePickerRequest.emit(suggestedFileName)
+        }
     }
-    // ---- END DETAILED DIAGNOSTIC LOGGING ----
 
-    // Original println for the object about to be passed to the expect function
-    println(projectToSave)
+    @OptIn(DelicateCoroutinesApi::class) // For GlobalScope.launch, if not already present class-wide
+    fun saveProjectToUri(uriString: String) {
+        GlobalScope.launch { // Or an appropriate CoroutineScope if you have one configured
+            val activeMapFromState = _uiState.value.tileMap
+            var projectToActuallySave =
+                synchronizeMapInProject(_uiState.value.currentProject, activeMapFromState)
 
-    // The rest of the function remains the same, using the 'projectToSave' obtained from synchronizeMapInProject
-    // if (projectToSave != null) { // This check is already handled above by the early return
-    val savedFilePath: String? = saveProject(
-        currentFilePath = suggestedFileName,
-        project = projectToSave, // This projectToSave is now the result of synchronization
-        forceDialog = getCurrentPlatform() != Platform.Android
-    )
+            if(projectToActuallySave?.optimizeOnExport ?: false)
+            {
+                projectToActuallySave = applyMapOptimization(projectToActuallySave)
+            }
 
-    if (savedFilePath != null) {
-        println("Project saved successfully to $savedFilePath")
-    } else {
-        println("Error saving project or save was cancelled. Suggested name was $suggestedFileName")
+            if (projectToActuallySave == null) {
+                // Handle error: No project to save (either initially or after sync attempt)
+                _uiState.update { it.copy(paletteError = "No project to save or project became invalid.") }
+                return@launch
+            }
+
+            val savedPathOrUri = saveProject(
+                currentFilePath = uriString,
+                project = projectToActuallySave, // Use the synchronized project
+                forceDialog = false
+            )
+
+
+            if (savedPathOrUri != null) {
+                _uiState.update {
+                    it.copy(
+                        currentProjectUri = savedPathOrUri,
+                        paletteError = null, // Clear any previous error
+                        transientPaletteSuccessMessage = "Project saved successfully."
+                    )
+                }
+                // Clear success message after a delay if desired
+                // kotlinx.coroutines.delay(3000)
+                // _uiState.update { it.copy(transientPaletteSuccessMessage = null) }
+            } else {
+                _uiState.update {
+                    it.copy(paletteError = "Failed to save project to the selected location.")
+                }
+            }
+        }
     }
-}
 
+    fun saveCurrentProject(suggestedFileName: String) {
+        // val activeTileMap = _uiState.value.tileMap // This line is fine, or use activeMapFromState directly
+
+        // Get the project and active map from the current state
+        val currentProjectFromState = _uiState.value.currentProject
+        val activeMapFromState = _uiState.value.tileMap
+
+        // Ensure the active map's latest state is reflected in the project object we intend to save
+        var projectToSave = synchronizeMapInProject(currentProjectFromState, activeMapFromState)
+
+        if(projectToSave?.optimizeOnExport ?: false)
+        {
+            projectToSave = applyMapOptimization(projectToSave)
+        }
+
+        // ---- START DETAILED DIAGNOSTIC LOGGING ----
+        println("[EditorViewModel.saveCurrentProject] Attempting to save project.")
+        if (projectToSave == null) {
+            println("[EditorViewModel.saveCurrentProject] projectToSave is NULL after synchronization. Nothing to save.")
+            // TODO: Handle case where there is no project to save (e.g., show a message)
+            println("No project to save.")
+            return // Return early if nothing to save
+        } else {
+            // ... (existing diagnostic logging using projectToSave) ...
+        }
+        // ---- END DETAILED DIAGNOSTIC LOGGING ----
+
+        // Original println for the object about to be passed to the expect function
+        println(projectToSave)
+
+        // The rest of the function remains the same, using the 'projectToSave' obtained from synchronizeMapInProject
+        // if (projectToSave != null) { // This check is already handled above by the early return
+        val savedFilePath: String? = saveProject(
+            currentFilePath = suggestedFileName,
+            project = projectToSave, // This projectToSave is now the result of synchronization
+            forceDialog = getCurrentPlatform() != Platform.Android
+        )
+
+        if (savedFilePath != null) {
+            println("Project saved successfully to $savedFilePath")
+        } else {
+            println("Error saving project or save was cancelled. Suggested name was $suggestedFileName")
+        }
+    }
 
 
     fun initiateLoadProject(suggestedFilePath: String) { // filePath can be an empty string if not strictly used by all platforms for dialogs
@@ -1470,8 +1479,12 @@ fun saveCurrentProject(suggestedFileName: String) {
                                 if (terrainCandidate != null) {
                                     newCurrentTerrain = terrainCandidate
                                     newIsTerrainEditorFocused = true
-                                    newEditorSelection = EditorSelection.TerrainSelected(terrainCandidate.id, layer.id)
-                                    newActiveHierarchyItemId = "layer_${layer.id}_terrain_${terrainCandidate.id}"
+                                    newEditorSelection = EditorSelection.TerrainSelected(
+                                        terrainCandidate.id,
+                                        layer.id
+                                    )
+                                    newActiveHierarchyItemId =
+                                        "layer_${layer.id}_terrain_${terrainCandidate.id}"
                                     newExpandedHierarchyItemIds.add("layer_${layer.id}") // Expand parent layer
                                     // When a terrain is auto-selected, typically the palette (tileset/brush) is not active
                                     newCurrentTileSet = null
@@ -1487,7 +1500,8 @@ fun saveCurrentProject(suggestedFileName: String) {
                             if (firstMap.tileSets.isNotEmpty()) {
                                 val firstTileSet = firstMap.tileSets.values.first()
                                 newCurrentTileSet = firstTileSet
-                                newCurrentBrushId = TileMap.Companion.EMPTY_TILE_ID // Or first tile of tileset
+                                newCurrentBrushId =
+                                    TileMap.Companion.EMPTY_TILE_ID // Or first tile of tileset
                                 newEditorSelection = TileSetSelected(firstTileSet)
                                 newActiveHierarchyItemId = "tileset_${firstTileSet.id}"
                             } else {
@@ -1509,8 +1523,9 @@ fun saveCurrentProject(suggestedFileName: String) {
                         newActiveHierarchyItemId = null
                     }
 
-                    val needsTileset = (firstMap?.tileSets?.isEmpty() == true || newCurrentTileSet == null) &&
-                            (firstMap?.terrains?.isEmpty() == true || newCurrentTerrain == null) && !newIsTerrainEditorFocused
+                    val needsTileset =
+                        (firstMap?.tileSets?.isEmpty() == true || newCurrentTileSet == null) &&
+                                (firstMap?.terrains?.isEmpty() == true || newCurrentTerrain == null) && !newIsTerrainEditorFocused
 
 
                     currentState.copy(
@@ -1589,7 +1604,6 @@ fun saveCurrentProject(suggestedFileName: String) {
             )
         }
     }
-
 }
 
 private fun synchronizeMapInProject(
@@ -1622,4 +1636,17 @@ private fun synchronizeMapInProject(
         println("[EditorViewModel.synchronizeMapInProject] WARNING: Map with ID ${mapToSync.id} not found in project's map list. Project returned without synchronizing this map.")
         return project
     }
+}
+
+private fun applyMapOptimization(project: MapProject): MapProject {
+    // Placeholder for actual optimization logic.
+    // This function will eventually iterate through project.maps
+    // and apply optimization to each map, returning a new MapProject
+    // with the optimized maps.
+    println("[EditorViewModel.applyMapOptimization] Optimizing project (placeholder)...")
+    // For now, returns the project unmodified.
+    // Example of what it might do:
+    // val optimizedMaps = project.maps.map { map -> optimizeSingleMap(map) }
+    // return project.copy(maps = optimizedMaps)
+    return project
 }

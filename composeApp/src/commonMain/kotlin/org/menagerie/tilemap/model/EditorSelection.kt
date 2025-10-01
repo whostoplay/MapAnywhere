@@ -2,14 +2,6 @@ package org.menagerie.tilemap.model
 
 data class LayerProperties(val name: String, val isVisible: Boolean, val layerId: Int)
 
-//data class TilesetProperties(
-//    val name: String,
-//    val sourceImageName: String,
-//    val tileCount: Int,
-//    val tileWidth: Int,
-//    val tileHeight: Int
-//)
-
 data class TileInstanceProperties(
     val globalTileID: Int,
     val x: Int, // x-coordinate in its layer
@@ -80,5 +72,11 @@ sealed interface PropertyUpdateAction {
     data class UpdateTerrainName(
         val terrainId: Int,
         val newName: String
+    ) : PropertyUpdateAction
+
+    data class UpdateLayerOffset(
+        val layerId: Int,
+        val newOffsetX: Int,
+        val newOffsetY: Int
     ) : PropertyUpdateAction
 }

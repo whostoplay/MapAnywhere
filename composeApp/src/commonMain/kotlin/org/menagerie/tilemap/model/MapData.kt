@@ -1,6 +1,7 @@
 package org.menagerie.tilemap.model
 
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.unit.IntSize
 import org.menagerie.tilemap.ui.graphics.NullableImageBitmapSerializer
 import kotlinx.serialization.Serializable
 import kotlin.math.min
@@ -18,7 +19,7 @@ const val LOCAL_TILE_ID_BITS = 16 // Allows for up to 65536 local tiles per tile
 const val LOCAL_TILE_ID_MASK = (1 shl LOCAL_TILE_ID_BITS) - 1
 
 // --- Project File Version Info ---
-const val PROJECT_VERSION = "0.0.1"
+const val PROJECT_VERSION = "0.0.2"
 
 // --- Default values ---
 const val DEFAULT_TILE_PIXEL_WIDTH = 32
@@ -72,7 +73,8 @@ data class MapProject(
     val projectVersion: String = PROJECT_VERSION,
     val projectName: String = DEFAULT_PROJECT_NAME,
     val nextMapIdCounter: Int = 0,
-    val maps: List<TileMap> = emptyList()
+    val maps: List<TileMap> = emptyList(),
+    val optimizeOnExport: Boolean = false,
 )
 
 
@@ -419,6 +421,8 @@ data class TileMap(
     val mapName: String = "Untitled Map",
     val defaultNewLayerGridWidth: Int = DEFAULT_LAYER_GRID_WIDTH,
     val defaultNewLayerGridHeight: Int = DEFAULT_LAYER_GRID_HEIGHT,
+    val mapHeight: Int = DEFAULT_LAYER_GRID_HEIGHT * DEFAULT_TILE_PIXEL_HEIGHT,
+    val mapWidth: Int = DEFAULT_LAYER_GRID_WIDTH * DEFAULT_TILE_PIXEL_WIDTH,
     val layers: List<MapLayer> = emptyList(),
     val tileSets: Map<Int, TileSet> = emptyMap(),
     val terrains: Map<Int, Terrain> = emptyMap(), // Added terrains

@@ -421,11 +421,14 @@ private fun DrawScope.drawMapLayerInternal(
 
     // Alpha is handled by drawMapTileInternal by passing layerAlpha to it.
 
+    val layerRenderOffsetX = layer.offsetX - mapContentOriginX
+    val layerRenderOffsetY = layer.offsetY - mapContentOriginY
+
     clipRect(
-        left = 0f,
-        top = 0f,
-        right = layer.layerGridWidth * layerTileW,
-        bottom = layer.layerGridHeight * layerTileH
+        left = layerRenderOffsetX,
+        top = layerRenderOffsetY,
+        right = layerRenderOffsetX + layer.layerGridWidth * layerTileW,
+        bottom = layerRenderOffsetY + layer.layerGridHeight * layerTileH
     ) {
         for (yTile in firstVisibleTileY..lastVisibleTileY) {
             for (xTile in firstVisibleTileX..lastVisibleTileX) {
@@ -437,8 +440,8 @@ private fun DrawScope.drawMapLayerInternal(
                 if (tileSetId == -1 || localTileId == -1) continue
 
                 val targetTileSet = tileSets[tileSetId]
-                val tileRenderX = (layer.offsetX - mapContentOriginX) + (xTile * layerTileW)
-                val tileRenderY = (layer.offsetY - mapContentOriginY) + (yTile * layerTileH)
+                val tileRenderX = layerRenderOffsetX + (xTile * layerTileW)
+                val tileRenderY = layerRenderOffsetY + (yTile * layerTileH)
 
                 drawMapTileInternal(
                     tileSetToUse = targetTileSet,

@@ -178,6 +178,31 @@ class PropertiesViewModel {
                     updatedActiveItemId = "map_root"
                 }
             }
+
+            is PropertyUpdateAction.UpdateLayerOffset -> {
+                updatedMap = currentMap.withUpdatedLayerProperties(
+                    layerId = action.layerId,
+                    newOffsetX = action.newOffsetX,
+                    newOffsetY = action.newOffsetY
+                )
+                val updatedLayer = updatedMap.getLayerById(action.layerId)
+                if (updatedLayer != null) {
+                    // The selection remains on the layer. We'll update the selection object
+                    // to ensure consistency, even though LayerProperties doesn't hold offset data.
+                    updatedSelection = LayerSelected(
+                        LayerProperties(
+                            name = updatedLayer.name,
+                            isVisible = updatedLayer.isVisible,
+                            layerId = updatedLayer.id
+                        )
+                    )
+                } else {
+                    // Fallback if the layer somehow disappears
+                    updatedSelection = MapSelected(updatedMap)
+                    updatedActiveItemId = "map_root"
+                }
+            }
+
             is PropertyUpdateAction.UpdateTileSetDimensions -> {
                 val tileSet = currentMap.findTileSet(action.tileSetId)
                 if (tileSet != null) {

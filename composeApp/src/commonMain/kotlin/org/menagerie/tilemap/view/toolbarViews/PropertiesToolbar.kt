@@ -357,7 +357,9 @@ fun PropertiesToolbar(
                                     if (layerData != null) {
                                         LayerPropertiesView(
                                             layer = layerData,
-                                            onPropertyChanged = actions.onSelectionPropertyChanged
+                                            onPropertyChanged = actions.onSelectionPropertyChanged,
+                                            mapWidth = state.tileMapInstance.mapWidth,
+                                            mapHeight = state.tileMapInstance.mapHeight,
                                         )
                                     } else {
                                         Text("Selected layer (ID: ${currentSel.layer.layerId}) not found after check.", style = MaterialTheme.typography.bodyMedium)
@@ -391,7 +393,9 @@ fun PropertiesToolbar(
                                 if (parentLayerOfTerrain != null && selectedTabIndex == availableTabs.indexOfFirst { it.first == PropertiesTabKey.LayerTabKey }) {
                                      LayerPropertiesView(
                                         layer = parentLayerOfTerrain,
-                                        onPropertyChanged = actions.onSelectionPropertyChanged
+                                        onPropertyChanged = actions.onSelectionPropertyChanged,
+                                        mapWidth = state.tileMapInstance.mapWidth,
+                                        mapHeight = state.tileMapInstance.mapHeight,
                                     )
                                 } else if (selectedTabIndex == availableTabs.indexOfFirst { it.first == PropertiesTabKey.MapTabKey }) {
                                      MapPropertiesView(

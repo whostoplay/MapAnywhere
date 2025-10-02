@@ -1,4 +1,3 @@
-// In /home/azea/Documents/Projects/Map Anywhere/composeApp/src/commonMain/kotlin/org/menagerie/tilemap/view/toolbarViews/MapPropertiesView.kt
 package org.menagerie.tilemap.view.toolbarViews
 
 import androidx.compose.foundation.layout.*
@@ -263,6 +262,25 @@ fun MapPropertiesView(
                 }
         ) {
             Text("Set Default Tileset Tile Size") // Button text updated
+        }
+
+        HorizontalDivider(
+            modifier = Modifier.padding(vertical = 16.dp),
+            thickness = DividerDefaults.Thickness,
+            color = DividerDefaults.color
+        )
+
+        Text(
+            "Optimization",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
+        Button(
+            onClick = { onPropertyChanged(PropertyUpdateAction.OptimizeMap) },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Optimize Map")
         }
 
         HorizontalDivider(

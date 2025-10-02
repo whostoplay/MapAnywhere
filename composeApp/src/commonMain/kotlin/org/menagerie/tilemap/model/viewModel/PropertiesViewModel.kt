@@ -227,6 +227,8 @@ class PropertiesViewModel {
                     }
                 }
             }
+
+            else -> {/* NO-OP*/}
         }
 
         return PropertyUpdateResult(

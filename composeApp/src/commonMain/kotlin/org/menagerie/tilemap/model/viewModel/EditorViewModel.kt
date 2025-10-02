@@ -1,6 +1,7 @@
 package org.menagerie.tilemap.model.viewModel
 
 
+import androidx.compose.animation.core.copy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -504,36 +505,70 @@ class TileMapEditorViewModel : PlatformViewModel() {
     }
 
     fun updateProperty(action: PropertyUpdateAction) {
-        val currentState = _uiState.value
-        val currentMap = currentState.tileMap ?: return
+        _uiState.update { currentState ->
+            val tileMap = currentState.tileMap ?: return@update currentState
 
-        val result = propertiesViewModel.handlePropertyUpdate(
-            currentMap = currentMap,
-            action = action,
-            currentEditorSelection = currentState.currentEditorSelection,
-            currentActiveHierarchyItemId = currentState.activeHierarchyItemId,
-            currentTileSetForState = currentState.currentTileSet,
-            currentTerrainForState = currentState.currentTerrain
-        )
+            when (action) {                is PropertyUpdateAction.OptimizeMap -> {
+                val optimizedMap = optimizeSingleMap(tileMap)
+                currentState.copy(tileMap = optimizedMap)
+            }
 
-        _uiState.update {
-            it.copy(
-                tileMap = result.updatedTileMap,
-                currentEditorSelection = result.updatedEditorSelection ?: it.currentEditorSelection,
-                activeHierarchyItemId = result.updatedActiveHierarchyItemId
-                    ?: it.activeHierarchyItemId,
-                currentTileSet = result.updatedCurrentTileSet ?: it.currentTileSet,
-                currentTerrain = result.updatedCurrentTerrain ?: it.currentTerrain,
-                newTileSetAssumedWidth = result.newTileSetAssumedWidth ?: it.newTileSetAssumedWidth,
-                newTileSetAssumedHeight = result.newTileSetAssumedHeight
-                    ?: it.newTileSetAssumedHeight,
-                isTerrainEditorFocused = when (action) {
-                    is PropertyUpdateAction.UpdateTileSetName, is PropertyUpdateAction.UpdateTileSetDimensions -> false
-                    is PropertyUpdateAction.UpdateTerrainName -> true
-                    else -> it.isTerrainEditorFocused // Default to no change
-                },
-                newTerrainRequest = null // Property updates likely mean any pending request is now stale
-            )
+                is PropertyUpdateAction.OptimizeLayer -> {
+                    val layerToOptimize = tileMap.getActiveLayer()
+                        ?: return@update currentState
+
+                    val optimizedLayer = optimizeSingleLayer(layerToOptimize)
+
+                    val updatedLayers = tileMap.layers.map {
+                        if (it.id == optimizedLayer.id) optimizedLayer else it
+                    }
+
+                    // After optimizing a layer, the map's overall canvas size might change.
+                    val newMapWidth = updatedLayers.filter { it.isVisible }
+                        .maxOfOrNull { it.layerPixelWidth + it.offsetX }?.coerceAtLeast(1) ?: 1
+                    val newMapHeight = updatedLayers.filter { it.isVisible }
+                        .maxOfOrNull { it.layerPixelHeight + it.offsetY }?.coerceAtLeast(1) ?: 1
+
+                    val updatedMap = tileMap.copy(
+                        layers = updatedLayers,
+                        mapWidth = newMapWidth,
+                        mapHeight = newMapHeight
+                    )
+
+                    currentState.copy(tileMap = updatedMap)
+                }
+
+                else -> {
+                    val result = propertiesViewModel.handlePropertyUpdate(
+                        currentMap = tileMap,
+                        action = action,
+                        currentEditorSelection = currentState.currentEditorSelection,
+                        currentActiveHierarchyItemId = currentState.activeHierarchyItemId,
+                        currentTileSetForState = currentState.currentTileSet,
+                        currentTerrainForState = currentState.currentTerrain
+                    )
+
+                    currentState.copy(
+                        tileMap = result.updatedTileMap,
+                        currentEditorSelection = result.updatedEditorSelection
+                            ?: currentState.currentEditorSelection,
+                        activeHierarchyItemId = result.updatedActiveHierarchyItemId
+                            ?: currentState.activeHierarchyItemId,
+                        currentTileSet = result.updatedCurrentTileSet ?: currentState.currentTileSet,
+                        currentTerrain = result.updatedCurrentTerrain ?: currentState.currentTerrain,
+                        newTileSetAssumedWidth = result.newTileSetAssumedWidth
+                            ?: currentState.newTileSetAssumedWidth,
+                        newTileSetAssumedHeight = result.newTileSetAssumedHeight
+                            ?: currentState.newTileSetAssumedHeight,
+                        isTerrainEditorFocused = when (action) {
+                            is PropertyUpdateAction.UpdateTileSetName, is PropertyUpdateAction.UpdateTileSetDimensions -> false
+                            is PropertyUpdateAction.UpdateTerrainName -> true
+                            else -> currentState.isTerrainEditorFocused // Default to no change
+                        },
+                        newTerrainRequest = null // Property updates likely mean any pending request is now stale
+                    )
+                }
+            }
         }
     }
 
@@ -1654,14 +1689,65 @@ private fun synchronizeMapInProject(
 }
 
 private fun applyMapOptimization(project: MapProject): MapProject {
-    // Placeholder for actual optimization logic.
-    // This function will eventually iterate through project.maps
-    // and apply optimization to each map, returning a new MapProject
-    // with the optimized maps.
-    println("[EditorViewModel.applyMapOptimization] Optimizing project (placeholder)...")
-    // For now, returns the project unmodified.
-    // Example of what it might do:
-    // val optimizedMaps = project.maps.map { map -> optimizeSingleMap(map) }
-    // return project.copy(maps = optimizedMaps)
-    return project
+    println("[EditorViewModel.applyMapOptimization] Optimizing project...")
+    val optimizedMaps = project.maps.map { map -> optimizeSingleMap(map) }
+    return project.copy(maps = optimizedMaps)
+}
+
+private fun optimizeSingleMap(map: TileMap): TileMap {
+    val optimizedLayers = map.layers.map { layer ->
+        optimizeSingleLayer(layer)
+    }
+
+    // After optimizing layers, recalculate the map's overall canvas size.
+    val newMapWidth = optimizedLayers.filter { it.isVisible }
+        .maxOfOrNull { it.layerPixelWidth + it.offsetX }?.coerceAtLeast(1) ?: 1
+    val newMapHeight = optimizedLayers.filter { it.isVisible }
+        .maxOfOrNull { it.layerPixelHeight + it.offsetY }?.coerceAtLeast(1) ?: 1
+
+    return map.copy(
+        layers = optimizedLayers,
+        mapWidth = newMapWidth,
+        mapHeight = newMapHeight
+    )
+}
+
+private fun optimizeSingleLayer(layer: MapLayer): MapLayer {
+    var minX = layer.layerGridWidth
+    var minY = layer.layerGridHeight
+    var maxX = -1
+    var maxY = -1
+
+    for (y in 0 until layer.layerGridHeight) {
+        for (x in 0 until layer.layerGridWidth) {
+            if (layer.getTileId(x, y) != TileMap.EMPTY_TILE_ID) {
+                if (x < minX) minX = x
+                if (y < minY) minY = y
+                if (x > maxX) maxX = x
+                if (y > maxY) maxY = y
+            }
+        }
+    }
+
+    if (maxX == -1) { // Layer is empty
+        return layer // Return as is
+    }
+
+    val newWidth = maxX - minX + 1
+    val newHeight = maxY - minY + 1
+    val newData = IntArray(newWidth * newHeight)
+
+    for (y in 0 until newHeight) {
+        for (x in 0 until newWidth) {
+            newData[y * newWidth + x] = layer.getTileId(minX + x, minY + y)
+        }
+    }
+
+    return layer.copy(
+        layerGridWidth = newWidth,
+        layerGridHeight = newHeight,
+        data = newData,
+        offsetX = layer.offsetX + minX * layer.tilePixelWidth,
+        offsetY = layer.offsetY + minY * layer.tilePixelHeight
+    )
 }

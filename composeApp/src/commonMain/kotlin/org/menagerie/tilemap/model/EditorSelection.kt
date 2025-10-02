@@ -31,6 +31,8 @@ sealed interface PropertyUpdateAction {
         val newDefaultGridHeight: Int
     ) : PropertyUpdateAction //
 
+    data object OptimizeMap : PropertyUpdateAction
+
     // --- Layer Actions ---
     data class UpdateLayerName(
         val layerId: Int,
@@ -55,6 +57,14 @@ sealed interface PropertyUpdateAction {
         val newGridHeight: Int,
     ) : PropertyUpdateAction
 
+    data class UpdateLayerOffset(
+        val layerId: Int,
+        val newOffsetX: Int,
+        val newOffsetY: Int
+    ) : PropertyUpdateAction
+
+    data object OptimizeLayer: PropertyUpdateAction
+
     // --- TileSet Actions ---
     data class UpdateTileSetDimensions(
         val tileSetId: Int,
@@ -72,11 +82,5 @@ sealed interface PropertyUpdateAction {
     data class UpdateTerrainName(
         val terrainId: Int,
         val newName: String
-    ) : PropertyUpdateAction
-
-    data class UpdateLayerOffset(
-        val layerId: Int,
-        val newOffsetX: Int,
-        val newOffsetY: Int
     ) : PropertyUpdateAction
 }

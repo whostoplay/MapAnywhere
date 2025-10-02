@@ -608,6 +608,26 @@ fun LayerPropertiesView(
             thickness = DividerDefaults.Thickness,
             color = DividerDefaults.color
         )
+
+        Text(
+            "Optimization",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 8.dp).align(Alignment.CenterHorizontally)
+        )
+        Button(
+            onClick = { onPropertyChanged(PropertyUpdateAction.OptimizeLayer) },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Optimize Layer")
+        }
+
+        HorizontalDivider(
+            modifier = Modifier.padding(vertical = 16.dp),
+            thickness = DividerDefaults.Thickness,
+            color = DividerDefaults.color
+        )
+
         Text(
             "Layer ID: ${layer.id}",
             style = MaterialTheme.typography.bodySmall,

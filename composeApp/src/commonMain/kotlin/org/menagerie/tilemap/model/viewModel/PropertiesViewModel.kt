@@ -227,7 +227,6 @@ class PropertiesViewModel {
                     }
                 }
             }
-
             else -> {/* NO-OP*/}
         }
 

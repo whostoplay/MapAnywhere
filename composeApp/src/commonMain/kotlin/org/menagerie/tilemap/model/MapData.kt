@@ -699,25 +699,6 @@ data class TileMap(
 
 }
 
-// --- Extension properties for calculated canvas size ---
-
-/**
- * Calculated width of the map canvas in pixels.
- * This is the maximum pixel width of any visible layer, including its X offset.
- * Returns a minimum of 1 if there are no layers or no visible layers.
- */
-val TileMap.canvasPixelWidth: Int
-    get() = layers.filter { it.isVisible }
-        .maxOfOrNull { it.layerPixelWidth + it.offsetX }?.coerceAtLeast(1) ?: 1
-
-/**
- * Calculated height of the map canvas in pixels.
- * This is the maximum pixel height of any visible layer, including its Y offset.
- * Returns a minimum of 1 if there are no layers or no visible layers.
- */
-val TileMap.canvasPixelHeight: Int
-    get() = layers.filter { it.isVisible }
-        .maxOfOrNull { it.layerPixelHeight + it.offsetY }?.coerceAtLeast(1) ?: 1
 
 /**
  * Helper to toggle a specific rule in the 3x3 grid and return new AutotileRules.

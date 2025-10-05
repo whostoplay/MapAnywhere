@@ -24,8 +24,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.menagerie.tilemap.model.PropertyUpdateAction
 import org.menagerie.tilemap.model.TileMap
-import org.menagerie.tilemap.model.canvasPixelHeight
-import org.menagerie.tilemap.model.canvasPixelWidth
 
 
 @Composable
@@ -47,6 +45,11 @@ fun MapPropertiesView(
     var defaultTileSetHeightInput by remember(defaultNewTileSetHeight) { mutableStateOf(defaultNewTileSetHeight.toString()) }
     var defaultTileSetDimValidationError by remember { mutableStateOf<String?>(null) }
 
+    var mapWidthInput by remember(tileMap.mapWidth) { mutableStateOf(tileMap.mapWidth.toString()) }
+    var mapHeightInput by remember(tileMap.mapHeight) { mutableStateOf(tileMap.mapHeight.toString()) }
+    var mapDimValidationError by remember { mutableStateOf<String?>(null) }
+
+
     // FocusRequesters can keep similar names for now, or be renamed for clarity
     val defaultLayerWidthFR = remember { FocusRequester() } // Renamed from mapWidthFR
     val defaultLayerHeightFR = remember { FocusRequester() } // Renamed from mapHeightFR
@@ -56,7 +59,9 @@ fun MapPropertiesView(
     val defaultTileSetHeightFR = remember { FocusRequester() } // Was defaultTileHeightFR
     val setDefaultTileSetDimFR = remember { FocusRequester() } // Was setDefaultDimensionsFR
 
-    // LaunchedEffects will be updated in the next step
+    val mapWidthFR = remember { FocusRequester() }
+    val mapHeightFR = remember { FocusRequester() }
+    val resizeMapFR = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
         try {
@@ -289,9 +294,102 @@ fun MapPropertiesView(
             color = DividerDefaults.color
         )
 
+        // --- NEW SECTION: Map Canvas Dimensions ---
+        Text(
+            "Map Canvas Size (Pixels):",
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp, top = 8.dp)
+        )
+        OutlinedTextField(
+            value = mapWidthInput,
+            onValueChange = {
+                mapWidthInput = it.filter { char -> char.isDigit() }
+                mapDimValidationError = null
+            },
+            label = { Text("Canvas Width (px)") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            isError = mapDimValidationError != null && "width" in mapDimValidationError!!.lowercase(),
+            modifier = Modifier
+                .padding(vertical = 4.dp)
+                .fillMaxWidth()
+                .focusRequester(mapWidthFR)
+                .focusProperties {
+                    next = mapHeightFR
+                    previous = setDefaultTileSetDimFR
+                }
+                .onPreviewKeyEvent { keyEvent ->
+                    handleTabNavigation(keyEvent, setDefaultTileSetDimFR, mapHeightFR)
+                }
+        )
+        OutlinedTextField(
+            value = mapHeightInput,
+            onValueChange = {
+                mapHeightInput = it.filter { char -> char.isDigit() }
+                mapDimValidationError = null
+            },
+            label = { Text("Canvas Height (px)") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+            isError = mapDimValidationError != null && "height" in mapDimValidationError!!.lowercase(),
+            modifier = Modifier
+                .padding(vertical = 4.dp)
+                .fillMaxWidth()
+                .focusRequester(mapHeightFR)
+                .focusProperties {
+                    next = resizeMapFR
+                    previous = mapWidthFR
+                }
+                .onPreviewKeyEvent { keyEvent ->
+                    handleTabNavigation(keyEvent, mapWidthFR, resizeMapFR)
+                }
+        )
+        mapDimValidationError?.let {
+            Text(
+                text = it,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(vertical = 4.dp).fillMaxWidth()
+            )
+        }
+        Button(
+            onClick = {
+                val newWidth = mapWidthInput.toIntOrNull()
+                val newHeight = mapHeightInput.toIntOrNull()
+                if (newWidth != null && newWidth > 0 && newHeight != null && newHeight > 0) {
+                    mapDimValidationError = null
+                    onPropertyChanged(
+                        PropertyUpdateAction.ResizeMap(
+                            newHeight,
+                            newWidth,
+                        )
+                    )
+                } else {
+                    var errorMsg = ""
+                    if (newWidth == null || newWidth <= 0) errorMsg += "Invalid width. "
+                    if (newHeight == null || newHeight <= 0) errorMsg += "Invalid height."
+                    mapDimValidationError = errorMsg.trim()
+                }
+            },
+            modifier = Modifier
+                .padding(top = 8.dp, bottom = 8.dp)
+                .fillMaxWidth()
+                .focusRequester(resizeMapFR)
+                .focusProperties {
+                    // next = ? // Will point to the optimize button later.
+                    previous = mapHeightFR
+                }
+                .onPreviewKeyEvent { keyEvent ->
+                    handleTabNavigation(keyEvent, mapHeightFR, null) // Next target TBD
+                }
+        ) {
+            Text("Resize Map Canvas")
+        }
+
+
         // Informational display (will be updated in a later step)
         Text(
-            "Map Canvas: ${tileMap.canvasPixelWidth}px x ${tileMap.canvasPixelHeight}px",
+            "Map Canvas: ${tileMap.mapWidth}px x ${tileMap.mapHeight}px",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

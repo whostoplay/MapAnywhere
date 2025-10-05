@@ -83,4 +83,9 @@ sealed interface PropertyUpdateAction {
         val terrainId: Int,
         val newName: String
     ) : PropertyUpdateAction
+
+    data class ResizeMap(
+        val height: Int,
+        val width: Int,
+    ) : PropertyUpdateAction
 }

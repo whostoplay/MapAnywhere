@@ -80,6 +80,8 @@ data class LayerManagementViewActions(
     val onDeleteLayer: (layerId: Int) -> Unit,
     val onDeleteTerrain: (layerId: Int, terrainId: Int) -> Unit,
     val onToggleItemExpansion: (itemId: String) -> Unit,
+    val onOptimizeMap: () -> Unit,
+    val onOptimizeLayer: (layerId: Int) -> Unit,
 )
 
 @Composable
@@ -510,6 +512,13 @@ fun HierarchyView(
                                             contextMenuState = null // Dismiss menu
                                         }
                                     )
+                                    DropdownMenuItem(
+                                        text = { Text("Optimize Map") },
+                                        onClick = {
+                                            actions.onOptimizeMap()
+                                            contextMenuState = null // Dismiss menu
+                                        }
+                                    )
                                 }
                                 HierarchyItemType.LAYER -> {
                                     val layer = selectedItemForMenu.originalData as? MapLayer
@@ -519,6 +528,13 @@ fun HierarchyView(
                                             onClick = {
                                                 // This action might need more parameters, like base TileSet ID
                                                 actions.onAddTerrainToLayer(layer.id)
+                                                contextMenuState = null
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Optimize Layer") },
+                                            onClick = {
+                                                actions.onOptimizeLayer(layer.id)
                                                 contextMenuState = null
                                             }
                                         )
@@ -618,6 +634,7 @@ fun HierarchyView(
         ) { /* Empty content, just for hit testing and background */ }
     }
 }
+
 
 
 
@@ -892,4 +909,3 @@ data class HierarchyListItem(
     var isLastChild: Boolean = false, // True if this is the last child of its parent (for drawing tree lines)
     val parentLineStates: List<ParentLineState> = emptyList() // States of parent lines for drawing indent guides
 )
-

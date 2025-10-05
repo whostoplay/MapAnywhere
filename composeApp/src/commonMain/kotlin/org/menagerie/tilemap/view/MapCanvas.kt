@@ -31,8 +31,6 @@ import androidx.compose.ui.unit.IntSize
 import org.menagerie.tilemap.model.MapLayer
 import org.menagerie.tilemap.model.TileMap
 import org.menagerie.tilemap.model.TileSet
-import org.menagerie.tilemap.model.canvasPixelHeight
-import org.menagerie.tilemap.model.canvasPixelWidth
 import org.menagerie.tilemap.model.extractLocalTileId
 import org.menagerie.tilemap.model.extractTileSetId
 import org.menagerie.tilemap.util.mapGestureHandler // Assuming this is your multiplatform gesture handler
@@ -95,7 +93,7 @@ fun MapCanvas(
         val contentBoundingBox = remember(currentTileMapState) {
             val tm = currentTileMapState
             if (tm == null || tm.layers.none { it.isVisible }) {
-                Rect(0f, 0f, tm?.canvasPixelWidth?.toFloat() ?: 1f, tm?.canvasPixelHeight?.toFloat() ?: 1f)
+                Rect(0f, 0f, tm?.mapWidth?.toFloat() ?: 1f, tm?.mapHeight?.toFloat() ?: 1f)
             } else {
                 var minX = Float.MAX_VALUE
                 var minY = Float.MAX_VALUE
@@ -115,7 +113,7 @@ fun MapCanvas(
                     }
                 }
                 if (!hasVisibleContent || minX >= maxX || minY >= maxY) {
-                    Rect(0f, 0f, tm.canvasPixelWidth.toFloat(), tm.canvasPixelHeight.toFloat())
+                    Rect(0f, 0f, tm.mapWidth.toFloat(), tm.mapHeight.toFloat())
                 } else {
                     Rect(minX, minY, maxX, maxY)
                 }
@@ -464,9 +462,10 @@ fun MapCanvas(
                         }
 
                         // --- START: GHOST LAYER & BOUNDARY DRAWING ---
+                        // --- START: GHOST LAYER & BOUNDARY DRAWING ---
                         if (isDraggingLayer && draggedLayerCopy != null && tileMapData != null) {
-                            // Re-apply the same transformations used for the main map drawing
-                            // to ensure our overlay is positioned correctly.
+                            // --- Block 1: Draw the GHOST LAYER ---
+                            // This block is translated by the contentBoundingBox to keep the ghost layer aligned with the other map layers.
                             translate(left = offsetX + contentBoundingBox.left * zoom, top = offsetY + contentBoundingBox.top * zoom) {
                                 scale(scale = zoom, pivot = Offset.Zero) {
 
@@ -498,18 +497,28 @@ fun MapCanvas(
                                         mapContentOriginX = contentBoundingBox.left,
                                         mapContentOriginY = contentBoundingBox.top
                                     )
+                                }
+                            }
 
-                                    // Draw the red boundary box for the entire map
+                            // --- Block 2: Draw the MAP BOUNDARY ---
+                            // This block is NOT translated by contentBoundingBox. It's only affected by the main canvas pan/zoom.
+                            // This ensures the red box stays fixed relative to the map's true origin (0,0).
+                            translate(left = offsetX, top = offsetY) {
+                                scale(scale = zoom, pivot = Offset.Zero) {
+                                    val mapPixelWidth = tileMapData.mapWidth
+                                    val mapPixelHeight = tileMapData.mapHeight
                                     drawRect(
                                         color = Color.Red,
                                         topLeft = Offset.Zero, // Map content starts at world 0,0
-                                        size = Size(tileMapData.mapWidth.toFloat(), tileMapData.mapHeight.toFloat()),
+                                        size = Size(mapPixelWidth.toFloat(), mapPixelHeight.toFloat()),
                                         style = Stroke(width = (2f / zoom).coerceIn(0.5f, 4f)), // Make stroke width zoom-independent
                                         alpha = 0.8f
                                     )
                                 }
                             }
                         }
+                        // --- END: GHOST LAYER & BOUNDARY DRAWING ---
+
                         // --- END: GHOST LAYER & BOUNDARY DRAWING ---
 
                         drawContent()

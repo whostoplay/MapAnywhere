@@ -264,7 +264,19 @@ fun TileMapEditorView(
                     },
                     onToggleItemExpansion = { itemId ->
                         viewModel.toggleHierarchyItemExpansion(itemId)
-                    }
+                    },
+                    onOptimizeMap = {
+                        uiState.tileMap?.let {
+                            val optimizedMap = viewModel.optimizeSingleMap(it)
+                            viewModel.updateMap(optimizedMap)
+                        }
+                    },
+                    onOptimizeLayer = { layerId ->
+                        uiState.tileMap?.getLayerById(layerId)?.let { layer ->
+                            val optimizedLayer = viewModel.optimizeSingleLayer(layer)
+                            viewModel.updateLayer(optimizedLayer)
+                        }
+                    },
                 )
             }
 
@@ -310,7 +322,7 @@ fun TileMapEditorView(
                         viewModel.paintTile(layerId, x, y)
                     },
                     onDragLayerTool = { updatedLayer ->
-                        viewModel.updateLayer(updatedLayer)
+                        viewModel.moveLayer(updatedLayer)
                     },
                     onCanvasReady = { canvasSize -> viewModel.onCanvasReady(canvasSize) },
                     backgroundColor = MaterialTheme.colorScheme.background,

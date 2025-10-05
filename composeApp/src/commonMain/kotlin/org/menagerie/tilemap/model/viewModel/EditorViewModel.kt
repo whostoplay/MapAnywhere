@@ -360,18 +360,20 @@ class TileMapEditorViewModel : PlatformViewModel() {
         }
     }
 
-    fun updateLayer(layer: MapLayer) {_uiState.update { currentState ->
-        val currentMap = currentState.tileMap ?: return@update currentState
+    fun moveLayer(layer: MapLayer) {
+        _uiState.update { currentState ->
+            val currentMap = currentState.tileMap ?: return@update currentState
 
-        val updatedMap = currentMap.withUpdatedLayerProperties(
-            layerId = layer.id,
-            newOffsetX = layer.offsetX,
-            newOffsetY = layer.offsetY
-        )
+            val mapWithMovedLayer = currentMap.withUpdatedLayerProperties(
+                layerId = layer.id,
+                newOffsetX = layer.offsetX,
+                newOffsetY = layer.offsetY,
+            )
 
-        currentState.copy(tileMap = updatedMap)
+            currentState.copy(tileMap = mapWithMovedLayer)
+        }
     }
-    }
+
 
 
     fun selectPaletteTile(globalTileId: Int) {
@@ -508,10 +510,11 @@ class TileMapEditorViewModel : PlatformViewModel() {
         _uiState.update { currentState ->
             val tileMap = currentState.tileMap ?: return@update currentState
 
-            when (action) {                is PropertyUpdateAction.OptimizeMap -> {
-                val optimizedMap = optimizeSingleMap(tileMap)
-                currentState.copy(tileMap = optimizedMap)
-            }
+            when (action) {
+                is PropertyUpdateAction.OptimizeMap -> {
+                    val optimizedMap = optimizeSingleMap(tileMap)
+                    currentState.copy(tileMap = optimizedMap)
+                }
 
                 is PropertyUpdateAction.OptimizeLayer -> {
                     val layerToOptimize = tileMap.getActiveLayer()
@@ -538,7 +541,30 @@ class TileMapEditorViewModel : PlatformViewModel() {
                     currentState.copy(tileMap = updatedMap)
                 }
 
+                is PropertyUpdateAction.ResizeMap -> {
+
+                    val updatedMap = tileMap.copy(
+                        mapWidth = action.width,
+                        mapHeight = action.height
+                    )
+
+                    // If the map was selected, the selection object itself needs to be updated
+                    // to hold the new version of the map, otherwise a future property edit could
+                    // revert the change.
+                    val newSelection = if (currentState.currentEditorSelection is MapSelected) {
+                        MapSelected(updatedMap)
+                    } else {
+                        currentState.currentEditorSelection
+                    }
+
+                    currentState.copy(
+                        tileMap = updatedMap,
+                        currentEditorSelection = newSelection
+                    )
+                }
+
                 else -> {
+
                     val result = propertiesViewModel.handlePropertyUpdate(
                         currentMap = tileMap,
                         action = action,
@@ -548,14 +574,18 @@ class TileMapEditorViewModel : PlatformViewModel() {
                         currentTerrainForState = currentState.currentTerrain
                     )
 
+                    println(result.updatedTileMap)
+
                     currentState.copy(
                         tileMap = result.updatedTileMap,
                         currentEditorSelection = result.updatedEditorSelection
                             ?: currentState.currentEditorSelection,
                         activeHierarchyItemId = result.updatedActiveHierarchyItemId
                             ?: currentState.activeHierarchyItemId,
-                        currentTileSet = result.updatedCurrentTileSet ?: currentState.currentTileSet,
-                        currentTerrain = result.updatedCurrentTerrain ?: currentState.currentTerrain,
+                        currentTileSet = result.updatedCurrentTileSet
+                            ?: currentState.currentTileSet,
+                        currentTerrain = result.updatedCurrentTerrain
+                            ?: currentState.currentTerrain,
                         newTileSetAssumedWidth = result.newTileSetAssumedWidth
                             ?: currentState.newTileSetAssumedWidth,
                         newTileSetAssumedHeight = result.newTileSetAssumedHeight
@@ -1410,8 +1440,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
             var projectToActuallySave =
                 synchronizeMapInProject(_uiState.value.currentProject, activeMapFromState)
 
-            if(projectToActuallySave?.optimizeOnExport ?: false)
-            {
+            if (projectToActuallySave?.optimizeOnExport ?: false) {
                 projectToActuallySave = applyMapOptimization(projectToActuallySave)
             }
 
@@ -1457,8 +1486,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
         // Ensure the active map's latest state is reflected in the project object we intend to save
         var projectToSave = synchronizeMapInProject(currentProjectFromState, activeMapFromState)
 
-        if(projectToSave?.optimizeOnExport ?: false)
-        {
+        if (projectToSave?.optimizeOnExport ?: false) {
             projectToSave = applyMapOptimization(projectToSave)
         }
 
@@ -1654,100 +1682,176 @@ class TileMapEditorViewModel : PlatformViewModel() {
             )
         }
     }
-}
 
-private fun synchronizeMapInProject(
-    project: MapProject?,
-    mapToSync: TileMap?
-): MapProject? {
-    if (project == null) {
-        println("[EditorViewModel.synchronizeMapInProject] Project is null. Cannot synchronize.")
-        return null
-    }
-    if (mapToSync == null) {
-        // If there's no map to sync, return the project as is.
-        println("[EditorViewModel.synchronizeMapInProject] mapToSync is null. Returning project as is.")
-        return project
-    }
 
-    val mapIndex = project.maps.indexOfFirst { it.id == mapToSync.id }
-
-    if (mapIndex != -1) {
-        // The map to sync was found in the project's list. Replace it.
-        val updatedMaps = project.maps.toMutableList().apply {
-            this[mapIndex] = mapToSync
+    private fun synchronizeMapInProject(
+        project: MapProject?,
+        mapToSync: TileMap?
+    ): MapProject? {
+        if (project == null) {
+            println("[EditorViewModel.synchronizeMapInProject] Project is null. Cannot synchronize.")
+            return null
         }
-        println("[EditorViewModel.synchronizeMapInProject] Synchronized map with ID ${mapToSync.id} in project's map list.")
-        return project.copy(maps = updatedMaps.toList())
-    } else {
-        // The mapToSync (by ID) was not found in the project's current list of maps.
-        // This could be problematic. For now, logging a warning and returning the project as is.
-        // If this map *should* have been in the project, this indicates a potential logic error elsewhere.
-        println("[EditorViewModel.synchronizeMapInProject] WARNING: Map with ID ${mapToSync.id} not found in project's map list. Project returned without synchronizing this map.")
-        return project
+        if (mapToSync == null) {
+            // If there's no map to sync, return the project as is.
+            println("[EditorViewModel.synchronizeMapInProject] mapToSync is null. Returning project as is.")
+            return project
+        }
+
+        val mapIndex = project.maps.indexOfFirst { it.id == mapToSync.id }
+
+        if (mapIndex != -1) {
+            // The map to sync was found in the project's list. Replace it.
+            val updatedMaps = project.maps.toMutableList().apply {
+                this[mapIndex] = mapToSync
+            }
+            println("[EditorViewModel.synchronizeMapInProject] Synchronized map with ID ${mapToSync.id} in project's map list.")
+            return project.copy(maps = updatedMaps.toList())
+        } else {
+            // The mapToSync (by ID) was not found in the project's current list of maps.
+            // This could be problematic. For now, logging a warning and returning the project as is.
+            // If this map *should* have been in the project, this indicates a potential logic error elsewhere.
+            println("[EditorViewModel.synchronizeMapInProject] WARNING: Map with ID ${mapToSync.id} not found in project's map list. Project returned without synchronizing this map.")
+            return project
+        }
     }
-}
 
-private fun applyMapOptimization(project: MapProject): MapProject {
-    println("[EditorViewModel.applyMapOptimization] Optimizing project...")
-    val optimizedMaps = project.maps.map { map -> optimizeSingleMap(map) }
-    return project.copy(maps = optimizedMaps)
-}
-
-private fun optimizeSingleMap(map: TileMap): TileMap {
-    val optimizedLayers = map.layers.map { layer ->
-        optimizeSingleLayer(layer)
+    fun applyMapOptimization(project: MapProject): MapProject {
+        println("[EditorViewModel.applyMapOptimization] Optimizing project...")
+        val optimizedMaps = project.maps.map { map -> optimizeSingleMap(map) }
+        return project.copy(maps = optimizedMaps)
     }
 
-    // After optimizing layers, recalculate the map's overall canvas size.
-    val newMapWidth = optimizedLayers.filter { it.isVisible }
-        .maxOfOrNull { it.layerPixelWidth + it.offsetX }?.coerceAtLeast(1) ?: 1
-    val newMapHeight = optimizedLayers.filter { it.isVisible }
-        .maxOfOrNull { it.layerPixelHeight + it.offsetY }?.coerceAtLeast(1) ?: 1
+    fun optimizeSingleMap(map: TileMap): TileMap {
+        // First pass: Optimize each layer individually based on its own content.
+        val initiallyOptimizedLayers = map.layers.map { layer ->
+            optimizeSingleLayer(layer)
+        }
 
-    return map.copy(
-        layers = optimizedLayers,
-        mapWidth = newMapWidth,
-        mapHeight = newMapHeight
-    )
-}
+        // --- START NEW LOGIC ---
+        // Second pass: Find the new global top-left corner (origin) of the entire map content.
+        // This is necessary because individual layer offsets are still relative to the old 0,0.
+        val minContentX = initiallyOptimizedLayers.filter { it.isVisible }.minOfOrNull { it.offsetX } ?: 0
+        val minContentY = initiallyOptimizedLayers.filter { it.isVisible }.minOfOrNull { it.offsetY } ?: 0
 
-private fun optimizeSingleLayer(layer: MapLayer): MapLayer {
-    var minX = layer.layerGridWidth
-    var minY = layer.layerGridHeight
-    var maxX = -1
-    var maxY = -1
+        println("[EditorViewModel.optimizeSingleMap] Found new map content origin (X,Y): ${minContentX}px, ${minContentY}px")
 
-    for (y in 0 until layer.layerGridHeight) {
-        for (x in 0 until layer.layerGridWidth) {
-            if (layer.getTileId(x, y) != TileMap.EMPTY_TILE_ID) {
-                if (x < minX) minX = x
-                if (y < minY) minY = y
-                if (x > maxX) maxX = x
-                if (y > maxY) maxY = y
+        // Adjust each layer's offset to be relative to the new global origin.
+        val finalOptimizedLayers = initiallyOptimizedLayers.map { layer ->
+            layer.copy(
+                offsetX = layer.offsetX - minContentX,
+                offsetY = layer.offsetY - minContentY
+            )
+        }
+        // --- END NEW LOGIC ---
+
+        // After adjusting layer offsets, recalculate the map's overall canvas size.
+        // The max value will now also be the final width/height because the origin is (0,0).
+        val newMapWidth = finalOptimizedLayers.filter { it.isVisible }
+            .maxOfOrNull { it.layerPixelWidth + it.offsetX }?.coerceAtLeast(1) ?: 1
+        val newMapHeight = finalOptimizedLayers.filter { it.isVisible }
+            .maxOfOrNull { it.layerPixelHeight + it.offsetY }?.coerceAtLeast(1) ?: 1
+
+        println("[EditorViewModel.optimizeSingleMap] Calculated new map dimensions (WxH): ${newMapWidth}px x ${newMapHeight}px")
+
+        return map.copy(
+            layers = finalOptimizedLayers, // Use the final, offset-adjusted layers
+            mapWidth = newMapWidth,
+            mapHeight = newMapHeight
+        )
+    }
+
+
+    fun optimizeSingleLayer(layer: MapLayer): MapLayer {
+        var minX = layer.layerGridWidth
+        var minY = layer.layerGridHeight
+        var maxX = -1
+        var maxY = -1
+
+        for (y in 0 until layer.layerGridHeight) {
+            for (x in 0 until layer.layerGridWidth) {
+                if (layer.getTileId(x, y) != TileMap.EMPTY_TILE_ID) {
+                    if (x < minX) minX = x
+                    if (y < minY) minY = y
+                    if (x > maxX) maxX = x
+                    if (y > maxY) maxY = y
+                }
             }
         }
+
+        if (maxX == -1) { // Layer is empty
+            return layer // Return as is
+        }
+
+        val newWidth = maxX - minX + 1
+        val newHeight = maxY - minY + 1
+        val newData = IntArray(newWidth * newHeight)
+
+        for (y in 0 until newHeight) {
+            for (x in 0 until newWidth) {
+                newData[y * newWidth + x] = layer.getTileId(minX + x, minY + y)
+            }
+        }
+
+        return layer.copy(
+            layerGridWidth = newWidth,
+            layerGridHeight = newHeight,
+            data = newData,
+            offsetX = layer.offsetX + minX * layer.tilePixelWidth,
+            offsetY = layer.offsetY + minY * layer.tilePixelHeight
+        )
     }
 
-    if (maxX == -1) { // Layer is empty
-        return layer // Return as is
-    }
-
-    val newWidth = maxX - minX + 1
-    val newHeight = maxY - minY + 1
-    val newData = IntArray(newWidth * newHeight)
-
-    for (y in 0 until newHeight) {
-        for (x in 0 until newWidth) {
-            newData[y * newWidth + x] = layer.getTileId(minX + x, minY + y)
+    fun updateMap(optimizedMap: TileMap) {
+        _uiState.update { currentState ->
+            println("[EditorViewModel.updateMap] Updating UI state with map. Dimensions (WxH): ${optimizedMap.mapWidth}px x ${optimizedMap.mapHeight}px")
+            currentState.copy(tileMap = optimizedMap)
         }
     }
 
-    return layer.copy(
-        layerGridWidth = newWidth,
-        layerGridHeight = newHeight,
-        data = newData,
-        offsetX = layer.offsetX + minX * layer.tilePixelWidth,
-        offsetY = layer.offsetY + minY * layer.tilePixelHeight
-    )
+    fun updateLayer(optimizedLayer: MapLayer) {
+        _uiState.update { currentState ->
+            currentState.tileMap?.let { currentMap ->
+                val layerIndex = currentMap.layers.indexOfFirst { it.id == optimizedLayer.id }
+                if (layerIndex != -1) {
+                    val updatedLayers = currentMap.layers.toMutableList().apply {
+                        this[layerIndex] = optimizedLayer
+                    }
+
+                    // --- START NEW LOGIC ---
+                    // Find the new global top-left corner (origin) of the entire map content.
+                    val minContentX = updatedLayers.filter { it.isVisible }.minOfOrNull { it.offsetX } ?: 0
+                    val minContentY = updatedLayers.filter { it.isVisible }.minOfOrNull { it.offsetY } ?: 0
+
+                    // Adjust each layer's offset to be relative to the new global origin.
+                    val finalLayers = updatedLayers.map {
+                        it.copy(
+                            offsetX = it.offsetX - minContentX,
+                            offsetY = it.offsetY - minContentY
+                        )
+                    }
+
+                    // After adjusting layer offsets, recalculate the map's overall canvas size.
+                    val newMapWidth = finalLayers.filter { it.isVisible }
+                        .maxOfOrNull { it.layerPixelWidth + it.offsetX }?.coerceAtLeast(1) ?: 1
+                    val newMapHeight = finalLayers.filter { it.isVisible }
+                        .maxOfOrNull { it.layerPixelHeight + it.offsetY }?.coerceAtLeast(1) ?: 1
+                    // --- END NEW LOGIC ---
+
+                    println("[EditorViewModel.updateLayer] Recalculated map dimensions (WxH): ${newMapWidth}px x ${newMapHeight}px")
+
+                    currentState.copy(
+                        tileMap = currentMap.copy(
+                            layers = finalLayers, // Use the final, offset-adjusted layers
+                            mapWidth = newMapWidth,
+                            mapHeight = newMapHeight
+                        )
+                    )
+                } else {
+                    currentState // Layer not found, return state unchanged
+                }
+            } ?: currentState // tileMap is null, return state unchanged
+        }
+    }
+
 }

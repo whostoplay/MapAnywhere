@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -210,7 +211,16 @@ fun TileMapEditorView(
                 )
             }
 
-            Text(text = uiState.currentProject?.projectName ?: "Untitled Project")
+            Spacer(modifier = Modifier.weight(.75f))
+
+            Text(
+                modifier = Modifier.weight(.5f),
+                text = uiState.currentProject?.projectName ?: "Untitled Project",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.weight(.5f))
         }
 
         Row(modifier = Modifier.fillMaxSize()) {
@@ -444,7 +454,8 @@ fun TileMapEditorView(
                                         Text(
                                             "No Terrain Selected or TileMap not available. Select a terrain from the hierarchy or create one.",
                                             modifier = Modifier.align(Alignment.CenterHorizontally)
-                                                .padding(16.dp)
+                                                .padding(16.dp),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }

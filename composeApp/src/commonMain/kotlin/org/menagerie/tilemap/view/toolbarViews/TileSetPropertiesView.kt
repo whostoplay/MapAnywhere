@@ -81,6 +81,7 @@ fun TileSetPropertiesView(
         Text(
             "Tileset: ${tileSet.name}",
             style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 16.dp)
         )
 
@@ -100,7 +101,11 @@ fun TileSetPropertiesView(
             modifier = Modifier.fillMaxWidth()
         )
 
-        Text("Tile Shape:", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 16.dp))
+        Text("Tile Shape:",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 16.dp)
+        )
         Spacer(modifier = Modifier.height(8.dp))
         ExposedDropdownMenuBox(
             expanded = dropdownExpanded,
@@ -150,7 +155,11 @@ fun TileSetPropertiesView(
         }
         Spacer(modifier = Modifier.height(16.dp))
 
-        Text("Define Tile Dimensions (pixels):", style = MaterialTheme.typography.labelLarge)
+        Text(
+            "Define Tile Dimensions (pixels):",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Spacer(modifier = Modifier.height(8.dp))
 
         if (selectedShape == TileShape.SQUARE) {
@@ -240,15 +249,18 @@ fun TileSetPropertiesView(
         Spacer(modifier = Modifier.height(16.dp))
         Text(
             "Source: ${tileSet.sourceImage?.let { "Image (${it.width}x${it.height})" } ?: "None"}",
-            style = MaterialTheme.typography.bodySmall
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
             "Current Tiles: ${tileSet.tiles.size} (${tileSet.columns} cols x ${tileSet.rows} rows)",
-            style = MaterialTheme.typography.bodySmall
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
             "Current Tile Size: ${tileSet.tileSize.first}px x ${tileSet.tileSize.second}px (${tileSet.tileShape.name})",
-            style = MaterialTheme.typography.bodySmall
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

@@ -179,7 +179,11 @@ fun LayerPropertiesView(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Visible", modifier = Modifier.weight(1f))
+            Text(
+                "Visible",
+                modifier = Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Switch(
                 checked = layerIsVisibleSwitch,
                 onCheckedChange = {
@@ -204,13 +208,13 @@ fun LayerPropertiesView(
         HorizontalDivider(
             modifier = Modifier.padding(vertical = 16.dp),
             thickness = DividerDefaults.Thickness,
-            color = DividerDefaults.color
         )
 
         // --- Layer Grid Dimensions Section ---
         Text(
             "Layer Grid Dimensions (tiles):",
             style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
         )
         Row(
@@ -273,14 +277,21 @@ fun LayerPropertiesView(
                 val newGridHeight = gridHeightInput.toIntOrNull()
 
                 if (newGridWidth != null && newGridWidth > 0 && newGridHeight != null && newGridHeight > 0) {
-                    gridDimensionsValidationError = null
-                    onPropertyChanged(
-                        PropertyUpdateAction.UpdateLayerGridSize(
-                            layerId = layer.id,
-                            newGridWidth = newGridWidth,
-                            newGridHeight = newGridHeight
+                    val newLayerPixelWidth = newGridWidth * layer.tilePixelWidth
+                    val newLayerPixelHeight = newGridHeight * layer.tilePixelHeight
+
+                    if ((layer.offsetX + newLayerPixelWidth) > mapWidth || (layer.offsetY + newLayerPixelHeight) > mapHeight) {
+                        gridDimensionsValidationError = "Layer would exceed map boundaries."
+                    } else {
+                        gridDimensionsValidationError = null
+                        onPropertyChanged(
+                            PropertyUpdateAction.UpdateLayerGridSize(
+                                layerId = layer.id,
+                                newGridWidth = newGridWidth,
+                                newGridHeight = newGridHeight
+                            )
                         )
-                    )
+                    }
                 } else {
                     gridDimensionsValidationError = "Grid dimensions must be positive numbers."
                 }
@@ -311,6 +322,7 @@ fun LayerPropertiesView(
         Text(
             "Layer Offset (pixels):",
             style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
         )
         Row(
@@ -570,15 +582,22 @@ fun LayerPropertiesView(
                 val newPixelHeight = finalHeightInput.toIntOrNull()
 
                 if (newPixelWidth != null && newPixelWidth > 0 && newPixelHeight != null && newPixelHeight > 0) {
-                    tilePixelSizeValidationError = null
-                    onPropertyChanged(
-                        PropertyUpdateAction.UpdateLayerTilePixelSize(
-                            layerId = layer.id,
-                            newTileWidthPx = newPixelWidth,
-                            newTileHeightPx = newPixelHeight,
-                            intendedShape = selectedTileShape
+                    val newLayerPixelWidth = layer.layerGridWidth * newPixelWidth
+                    val newLayerPixelHeight = layer.layerGridHeight * newPixelHeight
+
+                    if ((layer.offsetX + newLayerPixelWidth) > mapWidth || (layer.offsetY + newLayerPixelHeight) > mapHeight) {
+                        tilePixelSizeValidationError = "Layer would exceed map boundaries."
+                    } else {
+                        tilePixelSizeValidationError = null
+                        onPropertyChanged(
+                            PropertyUpdateAction.UpdateLayerTilePixelSize(
+                                layerId = layer.id,
+                                newTileWidthPx = newPixelWidth,
+                                newTileHeightPx = newPixelHeight,
+                                intendedShape = selectedTileShape
+                            )
                         )
-                    )
+                    }
                 } else {
                     tilePixelSizeValidationError = "Tile pixel dimensions must be positive numbers."
                 }

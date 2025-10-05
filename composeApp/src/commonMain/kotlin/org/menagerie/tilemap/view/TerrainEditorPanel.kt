@@ -58,7 +58,10 @@ fun TerrainEditorPanel(
 ) {
     if (terrain == null || baseTileSet == null) {
         Box(modifier = modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-            Text("No Terrain selected or base TileSet missing.")
+            Text(
+                "No Terrain selected or base TileSet missing.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         return
     }
@@ -80,7 +83,8 @@ fun TerrainEditorPanel(
                 .lowercase()
                 .apply { replaceFirstChar { it.uppercaseChar() } } //because capitalize is depreciated lol
             }",
-            modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp)
+            modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         Row(

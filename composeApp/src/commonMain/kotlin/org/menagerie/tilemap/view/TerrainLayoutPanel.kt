@@ -44,7 +44,10 @@ fun TerrainLayoutPanel(
     val activeTerrainTiles = terrain.terrainTiles.values.filter { it.isActive }
     if (activeTerrainTiles.isEmpty()) {
         Box(modifier = modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-            Text("No active tiles in this Terrain.")
+            Text(
+                "No active tiles in this Terrain.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         return
     }

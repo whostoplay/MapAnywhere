@@ -401,7 +401,7 @@ data class MapLayer(
 
 /**
  * Represents the entire tile map, acting as a container for layers and globally available TileSets.
- * The map\'s canvas size is derived from its layers.
+ * The map's canvas size is derived from its layers.
  *
  * @property mapName The descriptive name of the map (e.g., "Level 1", "World Map").
  * @property defaultNewLayerGridWidth The default width (in tiles) for newly created layers.
@@ -509,10 +509,12 @@ data class TileMap(
         makeActive: Boolean = true
     ): TileMap {
         val newLayerId = this.nextLayerIdCounter
+        val newGridWidth = min(this.defaultNewLayerGridWidth, this.mapWidth / tilePixelWidth)
+        val newGridHeight = min(this.defaultNewLayerGridHeight, this.mapHeight / tilePixelHeight)
         val newLayer = MapLayer.createEmpty(
             id = newLayerId, name = name,
-            layerGridWidth = this.defaultNewLayerGridWidth,
-            layerGridHeight = this.defaultNewLayerGridHeight,
+            layerGridWidth = newGridWidth,
+            layerGridHeight = newGridHeight,
             tilePixelWidth = tilePixelWidth, tilePixelHeight = tilePixelHeight, tileShape = tileShape,
             offsetX = offsetX, offsetY = offsetY, isVisible = isVisible, opacity = opacity
         )

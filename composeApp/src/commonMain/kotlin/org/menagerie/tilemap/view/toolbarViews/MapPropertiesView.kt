@@ -89,6 +89,7 @@ fun MapPropertiesView(
         Text(
             "Default New Layer Grid Size (Tiles):", // Label updated
             style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
         )
         OutlinedTextField(
@@ -181,6 +182,7 @@ fun MapPropertiesView(
         Text(
             "Default New Tileset Tile Size (Pixels):", // Label updated for clarity
             style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp, top = 8.dp)
         )
         OutlinedTextField(
@@ -298,6 +300,7 @@ fun MapPropertiesView(
         Text(
             "Map Canvas Size (Pixels):",
             style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp, top = 8.dp)
         )
         OutlinedTextField(

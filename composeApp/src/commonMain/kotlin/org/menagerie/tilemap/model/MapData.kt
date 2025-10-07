@@ -116,6 +116,8 @@ data class TileSet(
 ) {
     val totalTiles: Int get() = rows * columns
 
+    val sourceName = name //Original name will be the file name for the image, steal this before it can get renamed in the editor
+
     val isLoaded: Boolean
         get() = sourceImage != null && tileSize.first > 0 && tileSize.second > 0 && columns > 0 && rows > 0
 }

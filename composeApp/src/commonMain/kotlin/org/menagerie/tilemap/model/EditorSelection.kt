@@ -13,8 +13,7 @@ data class TileInstanceProperties(
 sealed interface EditorSelection {
     data class MapSelected(val tileMap: TileMap) : EditorSelection
     data class LayerSelected(val layer: LayerProperties) : EditorSelection
-    data class TileSetSelected(val tileset: TileSet) : EditorSelection // Pass the full TileSet
-    // Added TerrainSelected
+    data class TileSetSelected(val tileset: TileSet) : EditorSelection
     data class TerrainSelected(val terrainId: Int, val layerId: Int) : EditorSelection 
     data class TileInstanceSelected(val tileInstance: TileInstanceProperties) : EditorSelection
 }

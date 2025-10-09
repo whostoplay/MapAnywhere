@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -32,6 +33,7 @@ fun TerrainLayoutPanel(
     terrain: Terrain?,
     baseTileSet: TileSet?,
     onToggleAutotileRule: (tileLocalId: Int, ruleX: Int, ruleY: Int) -> Unit,
+    onUpdateTileTieBreaker: (tileLocalId: Int, newWeight: Float) -> Unit, // New parameter
     modifier: Modifier = Modifier
 ) {
     if (terrain == null || baseTileSet == null || !baseTileSet.isLoaded) {
@@ -53,7 +55,8 @@ fun TerrainLayoutPanel(
     }
 
     val displayTileSize: Dp = 128.dp
-    val gridSpacing = 4.dp
+    val gridSpacing = 8.dp // Increased spacing for sliders
+    val sliderHeight = 24.dp
 
     Column(modifier = modifier.fillMaxSize().padding(8.dp)) {
         Text(
@@ -65,77 +68,99 @@ fun TerrainLayoutPanel(
         val displayTileSizePx = with(LocalDensity.current) { displayTileSize.toPx() }
 
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = displayTileSize + gridSpacing * 2), // Ensure space for tile + spacing
+            columns = GridCells.Adaptive(minSize = displayTileSize + gridSpacing), // Adaptive grid
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(gridSpacing),
-            verticalArrangement = Arrangement.spacedBy(gridSpacing)
+            verticalArrangement = Arrangement.spacedBy(gridSpacing + sliderHeight) // Make space for slider
         ) {
             items(activeTerrainTiles, key = { it.localId }) { terrainTile ->
-                Box(
-                    modifier = Modifier
-                        .size(displayTileSize) // Each item in the grid will be this size
-                        .background(Color.LightGray)
-                        .border(1.dp, Color.DarkGray)
-                        .pointerInput(terrainTile.localId, terrain.autoTileStrategy) { // Add strategy to pointerInput key
-                            detectTapGestures { offset ->
-                                // Placeholder: Tap logic will be updated in a later step
-                                // For now, it will only work correctly for MATCH_BOTH
-                                val ruleX = (offset.x / (displayTileSizePx / 3f)).toInt().coerceIn(0, 2)
-                                val ruleY = (offset.y / (displayTileSizePx / 3f)).toInt().coerceIn(0, 2)
-                                onToggleAutotileRule(terrainTile.localId, ruleX, ruleY)
-                            }
-                        }
+                //region Tile and Slider Column
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Top // Align content to the top
                 ) {
-                    val tsImage = baseTileSet.sourceImage
-                    val tsCols = baseTileSet.columns
-                    val tsRows = baseTileSet.rows
-                    val tsTileW = baseTileSet.tileSize.first
-                    val tsTileH = baseTileSet.tileSize.second
-
-                    if (tsImage != null && tsCols > 0 && tsRows > 0 && tsTileW > 0 && tsTileH > 0) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            // Calculate srcRect for drawing the tile image
-                            val srcRectX = (terrainTile.localId % tsCols) * tsTileW
-                            val srcRectY = (terrainTile.localId / tsCols) * tsTileH
-
-                            if (srcRectX >= 0 && srcRectY >= 0 &&
-                                srcRectX + tsTileW <= tsImage.width &&
-                                srcRectY + tsTileH <= tsImage.height
-                            ) {
-                                drawImage(
-                                    image = tsImage,
-                                    srcOffset = IntOffset(srcRectX, srcRectY),
-                                    srcSize = IntSize(tsTileW, tsTileH),
-                                    dstSize = IntSize(size.width.toInt(), size.height.toInt())
-                                )
-                            } else {
-                                // Draw placeholder if calculated srcRect is out of bounds
-                                drawRect(Color.Magenta.copy(alpha = 0.5f))
+                    //region Tile Canvas
+                    Box(
+                        modifier = Modifier
+                            .size(displayTileSize) // Each item in the grid will be this size
+                            .background(Color.LightGray)
+                            .border(1.dp, Color.DarkGray)
+                            .pointerInput(terrainTile.localId, terrain.autoTileStrategy) {
+                                detectTapGestures { offset ->
+                                    val ruleX = (offset.x / (displayTileSizePx / 3f)).toInt().coerceIn(0, 2)
+                                    val ruleY = (offset.y / (displayTileSizePx / 3f)).toInt().coerceIn(0, 2)
+                                    onToggleAutotileRule(terrainTile.localId, ruleX, ruleY)
+                                }
                             }
-                            // Draw rule grid on top, passing the strategy
-                            drawRuleGrid(this.size, terrainTile.autotileRules, terrain.autoTileStrategy)
-                        }
-                    } else {
-                        // Fallback if source image or tileset properties are invalid
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.DarkGray.copy(alpha = 0.7f))
-                                .padding(4.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Tile ID: ${terrainTile.localId} Source image or TileSet properties invalid.",
-                                color = Color.White,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                        // Still draw the rule grid for interaction (even on fallback)
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                             drawRuleGrid(this.size, terrainTile.autotileRules, terrain.autoTileStrategy)
+                    ) {
+                        val tsImage = baseTileSet.sourceImage
+                        val tsCols = baseTileSet.columns
+                        val tsRows = baseTileSet.rows
+                        val tsTileW = baseTileSet.tileSize.first
+                        val tsTileH = baseTileSet.tileSize.second
+
+                        if (tsImage != null && tsCols > 0 && tsRows > 0 && tsTileW > 0 && tsTileH > 0) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                // Calculate srcRect for drawing the tile image
+                                val srcRectX = (terrainTile.localId % tsCols) * tsTileW
+                                val srcRectY = (terrainTile.localId / tsCols) * tsTileH
+
+                                if (srcRectX >= 0 && srcRectY >= 0 &&
+                                    srcRectX + tsTileW <= tsImage.width &&
+                                    srcRectY + tsTileH <= tsImage.height
+                                ) {
+                                    drawImage(
+                                        image = tsImage,
+                                        srcOffset = IntOffset(srcRectX, srcRectY),
+                                        srcSize = IntSize(tsTileW, tsTileH),
+                                        dstSize = IntSize(size.width.toInt(), size.height.toInt())
+                                    )
+                                } else {
+                                    // Draw placeholder if calculated srcRect is out of bounds
+                                    drawRect(Color.Magenta.copy(alpha = 0.5f))
+                                }
+                                // Draw rule grid on top, passing the strategy
+                                drawRuleGrid(this.size, terrainTile.autotileRules, terrain.autoTileStrategy)
+                            }
+                        } else {
+                            // Fallback if source image or tileset properties are invalid
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.DarkGray.copy(alpha = 0.7f))
+                                    .padding(4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Tile ID: ${terrainTile.localId} Source image or TileSet properties invalid.",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            // Still draw the rule grid for interaction (even on fallback)
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                drawRuleGrid(this.size, terrainTile.autotileRules, terrain.autoTileStrategy)
+                            }
                         }
                     }
+                    //endregion
+
+                    Spacer(Modifier.height(4.dp))
+
+                    //region Tie-breaker Slider
+                    Slider(
+                        value = terrainTile.autotileRules.tieBreaker,
+                        onValueChange = { newWeight ->
+                            onUpdateTileTieBreaker(terrainTile.localId, newWeight)
+                        },
+                        modifier = Modifier
+                            .width(displayTileSize) // Match the width of the tile
+                            .height(20.dp), // Make slider smaller
+                        valueRange = 0f..1f
+                    )
+                    //endregion
                 }
+                //endregion
             }
         }
     }
@@ -271,7 +296,7 @@ private fun DrawScope.drawRuleGrid(
             val h3 = h / 3f
             val centerX = w / 2f
             val centerY = h / 2f
-            
+
             // Outer corner and midpoints
             val outerTopLeftPt = Offset(0f, 0f)
             val outerTopRightPt = Offset(w, 0f)
@@ -300,7 +325,7 @@ private fun DrawScope.drawRuleGrid(
                 }
                 drawPath(centerPath, color = highlightColor)
             }
-            
+
             // Highlight Top-Left Region
             if (rules.topLeft) {
                 val topLeftPath = Path().apply {
@@ -355,49 +380,14 @@ private fun DrawScope.drawRuleGrid(
             drawLine(lineColor, innerBottomRightPt, innerBottomLeftPt, strokeWidthPx)
             drawLine(lineColor, innerBottomLeftPt, innerTopLeftPt, strokeWidthPx)
 
-            // Draw lines from tile center to midpoints of outer edges
+            // Draw lines from tile center to midpoints of outer edge
             drawLine(lineColor, centerPt, midTopPt, strokeWidthPx)
             drawLine(lineColor, centerPt, midBottomPt, strokeWidthPx)
             drawLine(lineColor, centerPt, midLeftPt, strokeWidthPx)
             drawLine(lineColor, centerPt, midRightPt, strokeWidthPx)
         }
-
         AutotileRulePreset.MATCH_NONE -> {
-            // No grid lines specific to rules, only the outer border will be drawn by the common code below.
-            // If you want a specific visual for MATCH_NONE (e.g., an X across the tile), add it here.
+            // No grid is drawn for MATCH_NONE
         }
     }
-    // Draw outer border for the tile (applies to all strategies)
-    drawRect(color = lineColor, style = Stroke(width = 1.dp.toPx()), size = tileSize)
 }
-
-/**
- * Helper to check if a specific rule in the 3x3 grid is set for MATCH_BOTH.
- * (0,0) is topLeft, (1,0) is top, (2,0) is topRight
- * (0,1) is left,   (1,1) is center, (2,1) is right
- * (0,2) is bottomLeft, (1,2) is bottom, (2,2) is bottomRight
- */
-private fun AutotileRules.isRuleSet(ruleX: Int, ruleY: Int): Boolean {
-    return when (ruleY) {
-        0 -> when (ruleX) {
-            0 -> topLeft
-            1 -> top
-            2 -> topRight
-            else -> false
-        }
-        1 -> when (ruleX) {
-            0 -> left
-            1 -> center
-            2 -> right
-            else -> false
-        }
-        2 -> when (ruleX) {
-            0 -> bottomLeft
-            1 -> bottom
-            2 -> bottomRight
-            else -> false
-        }
-        else -> false
-    }
-}
-

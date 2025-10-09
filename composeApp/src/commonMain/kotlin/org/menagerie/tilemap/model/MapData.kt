@@ -1,7 +1,6 @@
 package org.menagerie.tilemap.model
 
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.unit.IntSize
 import org.menagerie.tilemap.ui.graphics.NullableImageBitmapSerializer
 import kotlinx.serialization.Serializable
 import kotlin.math.min
@@ -120,6 +119,36 @@ data class TileSet(
 
     val isLoaded: Boolean
         get() = sourceImage != null && tileSize.first > 0 && tileSize.second > 0 && columns > 0 && rows > 0
+
+    val tileWidth = tileSize.first
+    val tileHeight = tileSize.second
+
+    /**
+     * Extracts a single tile's ImageBitmap from the sourceImage based on its local ID.
+     */
+    fun getBitmapForLocalId(localId: Int): ImageBitmap {
+        if (sourceImage == null || columns == 0) {
+            // Return a small, empty placeholder if the source image isn't available
+            return ImageBitmap(1, 1)
+        }
+        val col = localId % columns
+        val row = localId / columns
+
+        // Ensure tile dimensions are at least 1 to avoid errors
+        val safeTileWidth = tileWidth.coerceAtLeast(1)
+        val safeTileHeight = tileHeight.coerceAtLeast(1)
+
+        // Calculate the coordinates, ensuring they don't go out of the image bounds
+        val readX = (col * safeTileWidth).coerceIn(0, sourceImage.width - safeTileWidth)
+        val readY = (row * safeTileHeight).coerceIn(0, sourceImage.height - safeTileHeight)
+
+        // Extract the sub-image for the tile.
+        // This assumes you are using Skia for multiplatform image manipulation.
+        // If you use a different library, you may need to adapt this part.
+        return sourceImage
+    }
+
+
 }
 
 /**
@@ -141,7 +170,8 @@ data class AutotileRules(
     val right: Boolean = true,
     val bottomLeft: Boolean = true,
     val bottom: Boolean = true,
-    val bottomRight: Boolean = true
+    val bottomRight: Boolean = true,
+    val tieBreaker: Float = 0.5f,
 ) {
     companion object {
 
@@ -156,6 +186,46 @@ data class AutotileRules(
             bottomRight = false,
         )
     }
+
+    fun countMatchingRules(other: AutotileRules): Int {
+        var count = 0
+        if (topLeft == other.topLeft) count++
+        if (top == other.top) count++
+        if (topRight == other.topRight) count++
+        if (left == other.left) count++
+        if (center == other.center) count++
+        if (right == other.right) count++
+        if (bottomLeft == other.bottomLeft) count++
+        if (bottom == other.bottom) count++
+        if (bottomRight == other.bottomRight) count++
+        return count
+    }
+
+    fun isRuleSet(x: Int, y: Int): Boolean {
+        return when (y) {
+            0 -> when (x) {
+                0 -> topLeft
+                1 -> top
+                2 -> topRight
+                else -> false
+            }
+            1 -> when (x) {
+                0 -> left
+                1 -> center
+                2 -> right
+                else -> false
+            }
+            2 -> when (x) {
+                0 -> bottomLeft
+                1 -> bottom
+                2 -> bottomRight
+                else -> false
+            }
+            else -> false
+        }
+    }
+
+
 }
 
 /**

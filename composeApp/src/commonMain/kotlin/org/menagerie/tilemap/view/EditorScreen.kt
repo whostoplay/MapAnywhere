@@ -439,6 +439,13 @@ fun TileMapEditorView(
                                                                 ruleX,
                                                                 ruleY
                                                             )
+                                                        },
+                                                        onUpdateTileTieBreaker = { localTileId, newWeight ->
+                                                            viewModel.updateTerrainTileTieBreaker(
+                                                                currentTerrain.id,
+                                                                localTileId,
+                                                                newWeight
+                                                            )
                                                         }
                                                     )
                                                 }

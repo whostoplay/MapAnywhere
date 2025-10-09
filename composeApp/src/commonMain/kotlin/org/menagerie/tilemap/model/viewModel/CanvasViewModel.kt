@@ -12,6 +12,7 @@ import org.menagerie.tilemap.model.composeGlobalTileId
 import org.menagerie.tilemap.model.extractLocalTileId
 import org.menagerie.tilemap.model.extractTileSetId
 import org.menagerie.tilemap.view.toolbarViews.TileTool
+import kotlin.random.Random
 
 // Result data class for canvas actions that modify the map
 data class CanvasMapUpdateResult(
@@ -102,7 +103,7 @@ class CanvasViewModel {
             bottomRight = idealBottomRight
         )
 
-        var bestMatchTile: TerrainTile? = null
+        var bestMatchTiles = mutableListOf<TerrainTile>()
         var maxScore = -1 // Initialize to -1 to ensure any match is better
         val activeTerrainTiles = terrain.terrainTiles.values.filter { it.isActive }
 
@@ -115,8 +116,8 @@ class CanvasViewModel {
             val rules = terrainTile.autotileRules
 
             if (rules.center != idealRules.center && terrain.autoTileStrategy != AutotileRulePreset.MATCH_NONE) {
-                 // For strategies other than MATCH_NONE, if the tile's center rule doesn't match the ideal (which is true),
-                 // it means rules.center is false. Such tiles are usually not considered for primary autotiling.
+                // For strategies other than MATCH_NONE, if the tile's center rule doesn't match the ideal (which is true),
+                // it means rules.center is false. Such tiles are usually not considered for primary autotiling.
                 continue
             }
             if (rules.center) currentScore++ // Score for center match
@@ -124,8 +125,10 @@ class CanvasViewModel {
 
             when (terrain.autoTileStrategy) {
                 AutotileRulePreset.MATCH_BOTH, AutotileRulePreset.MATCH_SIDES, AutotileRulePreset.MATCH_CORNERS -> {
-                    val checkSides = terrain.autoTileStrategy == AutotileRulePreset.MATCH_SIDES || terrain.autoTileStrategy == AutotileRulePreset.MATCH_BOTH
-                    val checkCorners = terrain.autoTileStrategy == AutotileRulePreset.MATCH_CORNERS || terrain.autoTileStrategy == AutotileRulePreset.MATCH_BOTH
+                    val checkSides =
+                        terrain.autoTileStrategy == AutotileRulePreset.MATCH_SIDES || terrain.autoTileStrategy == AutotileRulePreset.MATCH_BOTH
+                    val checkCorners =
+                        terrain.autoTileStrategy == AutotileRulePreset.MATCH_CORNERS || terrain.autoTileStrategy == AutotileRulePreset.MATCH_BOTH
 
                     if (checkSides) {
                         if (rules.top == idealRules.top) currentScore++
@@ -149,23 +152,68 @@ class CanvasViewModel {
                 }
             }
 
+            //region Scoring and Tie-breaking
             if (currentScore > maxScore) {
                 maxScore = currentScore
-                bestMatchTile = terrainTile
+                bestMatchTiles.clear()
+                bestMatchTiles.add(terrainTile)
             } else if (currentScore == maxScore) {
-                if (bestMatchTile == null) {
-                    bestMatchTile = terrainTile
-                } else if (terrain.autoTileStrategy == AutotileRulePreset.MATCH_NONE) {
-                    if (!bestMatchTile.autotileRules.center && rules.center) {
-                        bestMatchTile = terrainTile // Prefer center=true tiles in MATCH_NONE if scores are tied
+                bestMatchTiles.add(terrainTile)
+            }
+            //endregion
+        }
+
+
+        //region Final Tie-Breaking Logic
+        var bestMatchTile: TerrainTile? = null
+        if (bestMatchTiles.isNotEmpty()) {
+            if (bestMatchTiles.size == 1) {
+                bestMatchTile = bestMatchTiles.first()
+            } else {
+                // First tie-breaker: prefer tiles with more matching rules overall.
+                val maxMatchingRules = bestMatchTiles.maxOf { it.autotileRules.countMatchingRules(idealRules) }
+                var stillTied = bestMatchTiles.filter { it.autotileRules.countMatchingRules(idealRules) == maxMatchingRules }
+
+                if (stillTied.size > 1) {
+                    // Second tie-breaker: prefer a center tile.
+                    val centerTiles = stillTied.filter { it.autotileRules.center }
+                    if (centerTiles.isNotEmpty()) {
+                        stillTied = centerTiles
                     }
+                }
+
+                if (stillTied.size > 1) {
+                    // Final tie-breaker: use the user-defined float value.
+                    // This will select one tile randomly, weighted by the tieBreaker value.
+                    val totalWeight = stillTied.sumOf { it.autotileRules.tieBreaker.toDouble() }.toFloat()
+                    if (totalWeight > 0f) {
+                        var random = Random.nextFloat() * totalWeight
+                        for (tile in stillTied) {
+                            random -= tile.autotileRules.tieBreaker
+                            if (random <= 0f) {
+                                bestMatchTile = tile
+                                break
+                            }
+                        }
+                        // Fallback in case of floating point inaccuracies
+                        if (bestMatchTile == null) {
+                            bestMatchTile = stillTied.last()
+                        }
+                    } else {
+                        // If all weights are 0, just pick the first one.
+                        bestMatchTile = stillTied.first()
+                    }
+                } else {
+                    bestMatchTile = stillTied.firstOrNull()
                 }
             }
         }
+        //endregion
+
 
         if (terrain.autoTileStrategy == AutotileRulePreset.MATCH_NONE && maxScore <= 0 && activeTerrainTiles.isNotEmpty()) {
-             // If MATCH_NONE and no tile scored positively (e.g. no center=true tile matched an ideal center=true)
-             // or if maxScore is 0 (e.g. a center=false tile considered).
+            // If MATCH_NONE and no tile scored positively (e.g. no center=true tile matched an ideal center=true)
+            // or if maxScore is 0 (e.g. a center=false tile considered).
             bestMatchTile = activeTerrainTiles.firstOrNull { it.autotileRules.center } ?: activeTerrainTiles.first()
             maxScore = 1 // Consider it a match
         }
@@ -177,6 +225,7 @@ class CanvasViewModel {
             null // No suitable tile found
         }
     }
+
 
 
     fun paintTile(
@@ -194,9 +243,9 @@ class CanvasViewModel {
         strokeComesFrom: StrokeDirection? = null
     ): CanvasMapUpdateResult {
 
-        if (currentTool != TileTool.AUTOTILE_BRUSH && isTerrainEditorFocused && currentTerrain != null) {
-            return CanvasMapUpdateResult(null, error = "Painting with tiles disabled while Terrain Editor is active.")
-        }
+//        if (currentTool != TileTool.AUTOTILE_BRUSH && isTerrainEditorFocused && currentTerrain != null) {
+//            return CanvasMapUpdateResult(null, error = "Painting with tiles disabled while Terrain Editor is active.")
+//        }
 
         val activeLayer = tileMap.getLayerById(activeLayerIdFromMap ?: layerIdFromCanvas)
         if (activeLayer == null) {

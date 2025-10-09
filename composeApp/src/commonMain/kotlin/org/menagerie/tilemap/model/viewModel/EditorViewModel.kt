@@ -1857,4 +1857,35 @@ class TileMapEditorViewModel : PlatformViewModel() {
         }
     }
 
+    fun updateTerrainTileTieBreaker(terrainId: Int, localTileId: Int, newWeight: Float) {
+        _uiState.update { currentState ->
+            val tileMap = currentState.tileMap ?: return@update currentState
+
+            val updatedTerrains = tileMap.terrains.mapValues { (id, terrain) ->
+                if (id == terrainId) {
+                    val existingTile = terrain.terrainTiles[localTileId] ?: return@mapValues terrain
+
+                    val updatedTile = existingTile.copy(
+                        autotileRules = existingTile.autotileRules.copy(tieBreaker = newWeight)
+                    )
+
+                    terrain.copy(
+                        terrainTiles = terrain.terrainTiles + (localTileId to updatedTile)
+                    )
+                } else {
+                    // Not the target terrain, return it unchanged
+                    terrain
+                }
+
+            }
+
+            val updatedTileMap = tileMap.copy(terrains = updatedTerrains)
+            val updatedCurrentTerrain = updatedTerrains[terrainId]
+
+            currentState.copy(
+                tileMap = updatedTileMap,
+                currentTerrain = updatedCurrentTerrain ?: currentState.currentTerrain
+            )
+        }
+    }
 }

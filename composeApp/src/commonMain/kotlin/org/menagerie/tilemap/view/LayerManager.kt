@@ -66,11 +66,29 @@ import org.menagerie.tilemap.model.getCurrentPlatform
 import kotlin.math.roundToInt
 
 
-// Enum to define the type of item in the hierarchy
+/**
+ * Defines the type of item in the hierarchy.
+ * This is used to determine how an item is displayed and what actions are available for it.
+ */
 enum class HierarchyItemType {
     MAP, LAYER, TERRAIN, TILESET
 }
 
+/**
+ * Data class that holds all the actions that can be performed on the layer management view.
+ * This is passed to the [HierarchyView] to handle user interactions.
+ *
+ * @param onAddNewLayer Callback to add a new layer to the map.
+ * @param onSelectItem Callback to select an item in the hierarchy.
+ * @param onToggleLayerVisibility Callback to toggle the visibility of a layer.
+ * @param onReorderLayer Callback to reorder a layer.
+ * @param onAddTerrainToLayer Callback to add a terrain to a layer.
+ * @param onDeleteLayer Callback to delete a layer.
+ * @param onDeleteTerrain Callback to delete a terrain from a layer.
+ * @param onToggleItemExpansion Callback to toggle the expansion of an item in the hierarchy.
+ * @param onOptimizeMap Callback to optimize the entire map.
+ * @param onOptimizeLayer Callback to optimize a specific layer.
+ */
 data class LayerManagementViewActions(
     val onAddNewLayer: () -> Unit,
     val onSelectItem: (itemId: String, itemType: HierarchyItemType) -> Unit,
@@ -84,6 +102,22 @@ data class LayerManagementViewActions(
     val onOptimizeLayer: (layerId: Int) -> Unit,
 )
 
+/**
+ * A composable that displays a hierarchy of map layers, terrains, and other items.
+ * It allows for reordering, visibility toggling, and other actions on the items.
+ *
+ * @param modifier The modifier to be applied to the view.
+ * @param mapName The name of the map.
+ * @param layers The list of layers in the map.
+ * @param allTerrains A map of all terrains in the map, with their ID as the key.
+ * @param activeItemId The ID of the currently active/selected item.
+ * @param expandedItemIds A set of IDs of items that are currently expanded.
+ * @param actions The actions that can be performed on the view.
+ * @param isExpanded Whether the view is currently expanded.
+ * @param onToggleExpanded Callback to toggle the expansion of the view.
+ * @param onResize Callback to handle resizing of the view.
+ * @param currentWidth The current width of the view.
+ */
 @Composable
 fun HierarchyView(
     modifier: Modifier = Modifier,
@@ -234,7 +268,7 @@ fun HierarchyView(
                         if (currentWidth >= LAYER_MANAGEMENT_VIEW_MIN_WIDTH * 2) {
                             Text(
                                 "Hierarchy",
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(Modifier.weight(1f))
@@ -478,6 +512,7 @@ fun HierarchyView(
                             Text(
                                 "Map not loaded or no items.",
                                 style = MaterialTheme.typography.bodyMedium,
+
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -607,7 +642,7 @@ fun HierarchyView(
                         hierarchyListItem = item.copy(isSelected = true), // Visually mark as selected/active
                         draggedItem = item, // Pass itself to avoid re-triggering drag on the ghost
                         onItemClick = {}, // No action on click for ghost
-                        onToggleItemExpansion = {},
+                        onToggleItemExpansion = { },
                         onVisibilityToggle = {},
                         onContextMenuRequested = { },
                         onDragStart = { _, _ -> }, // No further drag ops on ghost
@@ -755,35 +790,40 @@ private fun LayerItem(
             .padding(vertical = 4.dp), // Padding for the item content
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Drag Handle (for Layers)
-        if (hierarchyListItem.itemType == HierarchyItemType.LAYER) {
-            Icon(
-                imageVector = Icons.Filled.DragHandle,
-                contentDescription = "Drag to reorder ${hierarchyListItem.name}",
-                modifier = Modifier.size(24.dp).padding(end = 4.dp), // Standard icon size
-                tint = if (hierarchyListItem.isSelected && draggedItem?.id != hierarchyListItem.id) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-            )
-        } else {
-            // Spacer to align items that don't have a drag handle
-            Spacer(Modifier.width(24.dp + 4.dp))
-        }
+        // --- Calculations for Indentation and Padding ---
+        val canExpand = hierarchyListItem.itemType == HierarchyItemType.MAP ||
+                (hierarchyListItem.itemType == HierarchyItemType.LAYER && (hierarchyListItem.originalData as? MapLayer)?.terrainIds?.isNotEmpty() == true)
 
-        // Indentation Lines
-        if (hierarchyListItem.indentLevel > 0) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxHeight() // Span the full height of the Row
-                    .width(with(density) { indentationSize * hierarchyListItem.indentLevel })
-            ) {
+        val totalIndentWidth = (28.dp) + (indentationSize * hierarchyListItem.indentLevel)
+
+
+        // --- End Calculations ---
+
+        // region Prefix items (Drag Handle, Indentation, Expansion)
+        Box(
+            modifier = Modifier.width(totalIndentWidth).fillMaxHeight()
+        ) {
+            // Draw indentation lines
+            Canvas(modifier = Modifier.matchParentSize()) {
                 val itemHeightPx = size.height
-                val lineThicknessPx = with(density) { lineThickness.toPx() }
+                val lineThicknessPx = lineThickness.toPx()
                 val halfLineThicknessPx = lineThicknessPx / 2f
-                val indentSizePx = with(density) { indentationSize.toPx() }
+                val indentSizePx = indentationSize.toPx()
 
-                // Draw parent connection lines (vertical stems for outer indent levels)
+                // This is the starting X coordinate for drawing.
+                // For Layers and Maps, it's after the drag handle space. For Terrains, it starts from 0.
+                val drawingStartX = when (hierarchyListItem.itemType) {
+                    HierarchyItemType.MAP, HierarchyItemType.LAYER -> (28.dp).toPx()
+                    HierarchyItemType.TERRAIN -> (28.dp).toPx() // This was 0f
+                    else -> 0f
+                }
+
+
+
+                // Draw parent connection lines (vertical stems)
                 hierarchyListItem.parentLineStates.forEachIndexed { index, lineState ->
                     if (lineState == ParentLineState.CONTINUOUS) {
-                        val xOffset = (index * indentSizePx) + (indentSizePx / 2f) // Centered in its indent slot
+                        val xOffset = drawingStartX + (index * indentSizePx) + (indentSizePx / 2f)
                         drawLine(
                             color = lineColor,
                             start = Offset(xOffset - halfLineThicknessPx, 0f),
@@ -793,62 +833,51 @@ private fun LayerItem(
                     }
                 }
 
-                // Draw the "L" shape connector for the current item's indent level
-                val currentLevelXBase = ((hierarchyListItem.indentLevel - 1) * indentSizePx) + (indentSizePx / 2f) // Center of the parent's indent slot
-                val horizontalLineEndX = currentLevelXBase + (indentSizePx / 2f) // Extends to center of current item's indent slot start
-                val lineY = itemHeightPx / 2f // Vertical center of the item
+                // Draw the "L" shape connector for the current item
+                if (hierarchyListItem.indentLevel > 0) {
+                    val currentLevelXBase = drawingStartX + ((hierarchyListItem.indentLevel - 1) * indentSizePx) + (indentSizePx / 2f)
+                    val horizontalLineEndX = size.width // Draw across the entire box
+                    val lineY = itemHeightPx / 2f
 
-                // Horizontal part of the "L"
-                drawLine(
-                    color = lineColor,
-                    start = Offset(currentLevelXBase - halfLineThicknessPx, lineY),
-                    end = Offset(horizontalLineEndX, lineY),
-                    strokeWidth = lineThicknessPx
-                )
-
-                // Vertical part of the "L"
-                if (hierarchyListItem.isLastChild) { // If last child, line only goes up to the middle
+                    // Horizontal part of the "L"
                     drawLine(
                         color = lineColor,
-                        start = Offset(currentLevelXBase - halfLineThicknessPx, 0f),
-                        end = Offset(currentLevelXBase - halfLineThicknessPx, lineY + (lineThicknessPx / 2)), // Connect smoothly
+                        start = Offset(currentLevelXBase - halfLineThicknessPx, lineY),
+                        end = Offset(horizontalLineEndX, lineY),
                         strokeWidth = lineThicknessPx
                     )
-                } else { // Not the last child, line goes all the way down
-                    drawLine(
-                        color = lineColor,
-                        start = Offset(currentLevelXBase - halfLineThicknessPx, 0f),
-                        end = Offset(currentLevelXBase - halfLineThicknessPx, itemHeightPx),
-                        strokeWidth = lineThicknessPx
-                    )
+
+                    // Vertical part of the "L"
+                    val verticalLineX = currentLevelXBase - halfLineThicknessPx
+                    if (hierarchyListItem.isLastChild) {
+                        drawLine(
+                            color = lineColor,
+                            start = Offset(verticalLineX, 0f),
+                            end = Offset(verticalLineX, lineY + (lineThicknessPx / 2)),
+                            strokeWidth = lineThicknessPx
+                        )
+                    } else {
+                        drawLine(
+                            color = lineColor,
+                            start = Offset(verticalLineX, 0f),
+                            end = Offset(verticalLineX, itemHeightPx),
+                            strokeWidth = lineThicknessPx
+                        )
+                    }
                 }
             }
-        } else {
-            // No indentation needed for root items (covered by drag handle spacer)
-        }
 
-
-        // Expansion Arrow (for items that can expand, e.g., Map, or Layer with children)
-        // --- MODIFICATION for canExpand for Layer ---
-        val canExpand = hierarchyListItem.itemType == HierarchyItemType.MAP ||
-                (hierarchyListItem.itemType == HierarchyItemType.LAYER && (hierarchyListItem.originalData as? MapLayer)?.terrainIds?.isNotEmpty() == true)
-
-
-        if (canExpand) {
-            IconButton(
-                onClick = { onToggleItemExpansion(hierarchyListItem.id) },
-                modifier = Modifier.size(24.dp) // Standard icon button size
-            ) {
+            // Draw Drag Handle icon for Layers
+            if (hierarchyListItem.itemType == HierarchyItemType.LAYER) {
                 Icon(
-                    imageVector = if (hierarchyListItem.isExpanded) Icons.Filled.ArrowDropDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = if (hierarchyListItem.isExpanded) "Collapse ${hierarchyListItem.name}" else "Expand ${hierarchyListItem.name}",
-                    tint = if (hierarchyListItem.isSelected && draggedItem?.id != hierarchyListItem.id) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                    imageVector = Icons.Filled.DragHandle,
+                    contentDescription = "Drag to reorder ${hierarchyListItem.name}",
+                    modifier = Modifier.size(24.dp).padding(end = 4.dp).align(Alignment.CenterStart),
+                    tint = if (hierarchyListItem.isSelected && draggedItem?.id != hierarchyListItem.id) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
             }
-        } else {
-            // Spacer to align with items that have an expansion arrow
-            Spacer(Modifier.width(24.dp))
         }
+        // endregion
 
         // Visibility Toggle (for items that support it, e.g., Layer)
         if (hierarchyListItem.isVisibilityToggleable) {
@@ -863,19 +892,28 @@ private fun LayerItem(
                 )
             }
             Spacer(Modifier.width(4.dp)) // Small spacer after visibility icon
-        } else {
-            // If not visibility toggleable, add spacer to maintain alignment
-            // but only if it's not a MAP or LAYER (which have other icons or expanders)
-            // This logic might need refinement based on exact icon combinations
-            if (hierarchyListItem.itemType != HierarchyItemType.MAP && hierarchyListItem.itemType != HierarchyItemType.LAYER) {
-                Spacer(Modifier.width(24.dp + 4.dp)) // Full space of icon + spacer
-            } else if (hierarchyListItem.itemType == HierarchyItemType.LAYER && !canExpand) {
-                // Layer without expander but also no visibility toggle (unlikely scenario but cover)
-                Spacer(Modifier.width(4.dp))
-            } else {
-                Spacer(Modifier.width(4.dp)) // Minimal spacer if other icons are present
+            // Draw Expansion Arrow icon
+            if (canExpand) {
+                IconButton(
+                    onClick = { onToggleItemExpansion(hierarchyListItem.id) },
+                    modifier = Modifier.size(24.dp)
+                ) {
+                    Icon(
+                        imageVector = if (hierarchyListItem.isExpanded) Icons.Filled.ArrowDropDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = if (hierarchyListItem.isExpanded) "Collapse ${hierarchyListItem.name}" else "Expand ${hierarchyListItem.name}",
+                        tint = if (hierarchyListItem.isSelected && draggedItem?.id != hierarchyListItem.id) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
+
+        } else if (hierarchyListItem.itemType == HierarchyItemType.LAYER) {
+            // If it's a layer that is not toggleable (e.g. has no terrain), add a spacer to align text
+            Spacer(Modifier.width(24.dp + 4.dp))
+        } else if (hierarchyListItem.itemType == HierarchyItemType.TERRAIN) {
+            // For terrains, add a small spacer to align their text with the parent layer's text
+            Spacer(Modifier.width(4.dp))
         }
+
 
         // Item Name
         Text(
@@ -889,23 +927,50 @@ private fun LayerItem(
 }
 
 
+
+/**
+ * Represents the state of the line drawn to the parent of a hierarchy item.
+ */
 enum class ParentLineState {
-    CONTINUOUS, // Parent has more children after this branch
-    NONE        // Parent has no more children after this branch, or this is the root
+    /**
+     * The parent has more children after this item's branch, so the line should be continuous.
+     */
+    CONTINUOUS,
+
+    /**
+     * The parent has no more children after this item's branch, or this is a root item.
+     */
+    NONE
 }
 
-// Data class for items in the flattened hierarchy list
+/**
+ * Data class for items in the flattened hierarchy list.
+ * This is used to render the hierarchy in a [LazyColumn].
+ *
+ * @param id Unique ID for this item in the list (e.g., "map_root", "layer_1", "layer_1_terrain_5").
+ * @param parentId ID of the parent item.
+ * @param itemType The type of the item.
+ * @param name The name of the item.
+ * @param indentLevel The indentation level of the item in the hierarchy.
+ * @param originalData The actual data that this item represents (e.g., a [MapLayer] or [Terrain]).
+ * @param isVisibleActual The actual visibility state of the item.
+ * @param isVisibilityToggleable Whether the visibility of this item can be toggled.
+ * @param isSelected Whether this item is currently selected.
+ * @param isExpanded Whether this item is currently expanded to show its children.
+ * @param isLastChild Whether this is the last child of its parent.
+ * @param parentLineStates The states of the parent lines for drawing indentation guides.
+ */
 data class HierarchyListItem(
-    val id: String,                 // Unique ID for this item in the list (e.g., "map_root", "layer_1", "layer_1_terrain_5")
-    val parentId: String?,          // ID of the parent item
+    val id: String,
+    val parentId: String?,
     val itemType: HierarchyItemType,
     val name: String,
     val indentLevel: Int,
-    val originalData: Any,          // The actual MapLayer, Terrain, etc.
-    val isVisibleActual: Boolean = true, // Actual visibility state
+    val originalData: Any,
+    val isVisibleActual: Boolean = true,
     val isVisibilityToggleable: Boolean = false,
     val isSelected: Boolean = false,
-    var isExpanded: Boolean = true, // Whether this item is currently expanded to show children
-    var isLastChild: Boolean = false, // True if this is the last child of its parent (for drawing tree lines)
-    val parentLineStates: List<ParentLineState> = emptyList() // States of parent lines for drawing indent guides
+    var isExpanded: Boolean = true,
+    var isLastChild: Boolean = false,
+    val parentLineStates: List<ParentLineState> = emptyList()
 )

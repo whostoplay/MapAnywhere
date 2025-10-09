@@ -316,7 +316,7 @@ fun TileSetPropertiesView(
         //endregion
 
         //region Metadata
-        var isMetadataExpanded by remember { mutableStateOf(false) }
+        var isMetadataExpanded by remember { mutableStateOf(true) }
         Row(
             modifier = Modifier.fillMaxWidth().clickable { isMetadataExpanded = !isMetadataExpanded },
             verticalAlignment = Alignment.CenterVertically

@@ -701,6 +701,92 @@ data class TileMap(
         )
     }
 
+    fun cullOutOfBoundsTiles(): TileMap {
+        val culledLayers = mutableListOf<MapLayer>()
+        var wasChanged = false
+
+        for (layer in layers) {
+            // Calculate the intersection of the layer and the map
+            val intersectLeft = maxOf(0, layer.offsetX)
+            val intersectTop = maxOf(0, layer.offsetY)
+            val intersectRight = minOf(this.mapWidth, layer.offsetX + layer.layerGridWidth * layer.tilePixelWidth)
+            val intersectBottom = minOf(this.mapHeight, layer.offsetY + layer.layerGridHeight * layer.tilePixelHeight)
+
+            // Calculate intersection dimensions
+            val intersectWidth = intersectRight - intersectLeft
+            val intersectHeight = intersectBottom - intersectTop
+
+            // If there's no intersection, the layer is entirely outside the map. Discard it.
+            if (intersectWidth <= 0 || intersectHeight <= 0) {
+                wasChanged = true // A layer is being removed
+                continue // Skip to the next layer
+            }
+
+            // --- The layer is at least partially visible ---
+
+            // Calculate which tile columns/rows to start and end with in the original data grid
+            val startCol = if (layer.offsetX < 0) -layer.offsetX / layer.tilePixelWidth else 0
+            val startRow = if (layer.offsetY < 0) -layer.offsetY / layer.tilePixelHeight else 0
+
+            // Calculate the new grid dimensions based on the visible intersection
+            val newGridWidth = intersectWidth / layer.tilePixelWidth
+            val newGridHeight = intersectHeight / layer.tilePixelHeight
+
+            // Check if resizing or offsetting is needed
+            val needsResize = newGridWidth != layer.layerGridWidth || newGridHeight != layer.layerGridHeight
+            val needsReposition = layer.offsetX < 0 || layer.offsetY < 0
+
+            if (!needsResize && !needsReposition) {
+                // No changes needed for this layer, add it and continue
+                culledLayers.add(layer)
+                continue
+            }
+
+            wasChanged = true // A layer will be modified
+
+            // Create a new data array for the smaller grid
+            val newData = IntArray(newGridWidth * newGridHeight) { EMPTY_TILE_ID }
+
+            // Copy the relevant tile data from the old grid to the new one
+            for (y in 0 until newGridHeight) {
+                for (x in 0 until newGridWidth) {
+                    val oldX = startCol + x
+                    val oldY = startRow + y
+
+                    // Ensure we don't read outside the old data bounds
+                    if (oldX < layer.layerGridWidth && oldY < layer.layerGridHeight) {
+                        val oldIndex = oldY * layer.layerGridWidth + oldX
+                        val newIndex = y * newGridWidth + x
+                        newData[newIndex] = layer.data[oldIndex]
+                    }
+                }
+            }
+
+            // Create the updated layer with new dimensions, offset, and data
+            val updatedLayer = layer.copy(
+                layerGridWidth = newGridWidth,
+                layerGridHeight = newGridHeight,
+                offsetX = intersectLeft,
+                offsetY = intersectTop,
+                data = newData
+            )
+            culledLayers.add(updatedLayer)
+        }
+
+        // If no layers were removed or modified, return the original instance
+        if (!wasChanged) {
+            return this
+        }
+
+        // Handle the active layer ID in case the active layer was removed
+        var newActiveLayerId = this.activeLayerId
+        if (activeLayerId != null && culledLayers.none { it.id == activeLayerId }) {
+            newActiveLayerId = culledLayers.firstOrNull()?.id
+        }
+
+        return this.copy(layers = culledLayers, activeLayerId = newActiveLayerId)
+    }
+
 }
 
 

@@ -543,10 +543,12 @@ class TileMapEditorViewModel : PlatformViewModel() {
 
                 is PropertyUpdateAction.ResizeMap -> {
 
-                    val updatedMap = tileMap.copy(
+                    val resizedMap = tileMap.copy(
                         mapWidth = action.width,
                         mapHeight = action.height
                     )
+
+                    val updatedMap = resizedMap.cullOutOfBoundsTiles()
 
                     // If the map was selected, the selection object itself needs to be updated
                     // to hold the new version of the map, otherwise a future property edit could
@@ -562,6 +564,7 @@ class TileMapEditorViewModel : PlatformViewModel() {
                         currentEditorSelection = newSelection
                     )
                 }
+
 
                 else -> {
 

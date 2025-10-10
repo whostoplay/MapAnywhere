@@ -16,11 +16,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager // Import for clearing focus
 import androidx.compose.ui.text.input.ImeAction // Import for ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import org.jetbrains.compose.ui.tooling.preview.Preview
 import org.menagerie.tilemap.model.PropertyUpdateAction
 import org.menagerie.tilemap.model.TileSet
 import org.menagerie.tilemap.model.TileShape
@@ -54,6 +56,7 @@ fun TileSetPropertiesView(
 
     val focusManager = LocalFocusManager.current
 
+    //region Submission Handlers
     val submitNameChange = {
         val newName = currentNameTfv.text.trim()
         if (newName.isNotBlank() && newName != tileSet.name) {
@@ -102,6 +105,7 @@ fun TileSetPropertiesView(
             parseError = "Dimensions must be positive numbers."
         }
     }
+    //endregion
     //endregion
 
     LaunchedEffect(tileSet.id, tileSet.name, tileSet.tileSize, tileSet.tileShape) {
@@ -152,6 +156,7 @@ fun TileSetPropertiesView(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                //region Name
                 OutlinedTextField(
                     value = currentNameTfv,
                     onValueChange = { textFieldValue ->
@@ -165,8 +170,13 @@ fun TileSetPropertiesView(
                     keyboardActions = KeyboardActions(
                         onDone = { submitNameChange() }
                     ),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().onFocusChanged {
+                        if (!it.isFocused) {
+                            submitNameChange()
+                        }
+                    }
                 )
+                //endregion
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -251,7 +261,11 @@ fun TileSetPropertiesView(
                         ),
                         singleLine = true,
                         isError = parseError != null,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().onFocusChanged {
+                            if (!it.isFocused) {
+                                submitDimensionsChange()
+                            }
+                        }
                     )
                 } else { // RECTANGLE or other non-square shapes
                     Row(
@@ -274,7 +288,11 @@ fun TileSetPropertiesView(
                             ),
                             singleLine = true,
                             isError = parseError != null,
-                            modifier = Modifier.weight(1f).padding(end = 4.dp)
+                            modifier = Modifier.weight(1f).padding(end = 4.dp).onFocusChanged {
+                                if (!it.isFocused) {
+                                    submitDimensionsChange()
+                                }
+                            }
                         )
                         Text("x", modifier = Modifier.padding(horizontal = 4.dp))
                         OutlinedTextField(
@@ -293,7 +311,11 @@ fun TileSetPropertiesView(
                             ),
                             singleLine = true,
                             isError = parseError != null,
-                            modifier = Modifier.weight(1f).padding(start = 4.dp)
+                            modifier = Modifier.weight(1f).padding(start = 4.dp).onFocusChanged {
+                                if (!it.isFocused) {
+                                    submitDimensionsChange()
+                                }
+                            }
                         )
                     }
                 }
@@ -370,4 +392,42 @@ fun TileSetPropertiesView(
         //endregion
     }
     //endregion
+}
+
+
+/*
+*
+* PREVIEW ZONE
+*
+ */
+
+
+@Preview
+@Composable
+fun TileSetPropertiesViewPreview() {
+    MaterialTheme {
+        Surface {
+            Box(modifier = Modifier.width(300.dp).height(600.dp)) {
+                // A sample TileSet without a source image for preview purposes.
+                val sampleTileSet = TileSet(
+                    id = 1,
+                    name = "Sample TileSet",
+                    sourceImage = null, // Using null to avoid resource loading issues in preview
+                    tileSize = 32 to 32,
+                    tileShape = TileShape.SQUARE,
+                    tiles = emptyMap(),
+                    columns = 0,
+                    rows = 0
+                )
+
+                TileSetPropertiesView(
+                    tileSet = sampleTileSet,
+                    onPropertyChanged = { action ->
+                        // This is a dummy action for preview, you can log it if needed.
+                        println("Preview Action: $action")
+                    }
+                )
+            }
+        }
+    }
 }

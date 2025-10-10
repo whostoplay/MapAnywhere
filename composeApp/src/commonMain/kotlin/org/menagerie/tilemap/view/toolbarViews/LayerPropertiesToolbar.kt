@@ -16,10 +16,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import org.jetbrains.compose.ui.tooling.preview.Preview
 import org.menagerie.tilemap.model.MapLayer
 import org.menagerie.tilemap.model.PropertyUpdateAction
 import org.menagerie.tilemap.model.TileShape
@@ -172,6 +174,32 @@ fun LayerPropertiesView(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
                 )
+                val updateGridDimensions = {
+                    val newGridWidth = gridWidthInput.toIntOrNull()
+                    val newGridHeight = gridHeightInput.toIntOrNull()
+                    if (newGridWidth != null && newGridWidth > 0 && newGridHeight != null && newGridHeight > 0) {
+                        val newLayerPixelWidth = newGridWidth * layer.tilePixelWidth
+                        val newLayerPixelHeight = newGridHeight * layer.tilePixelHeight
+                        if ((layer.offsetX + newLayerPixelWidth) > mapWidth || (layer.offsetY + newLayerPixelHeight) > mapHeight) {
+                            val requiredWidth = layer.offsetX + newLayerPixelWidth
+                            val requiredHeight = layer.offsetY + newLayerPixelHeight
+                            gridDimensionsValidationError =
+                                "Resulting layer size (${requiredWidth}x${requiredHeight}) exceeds map size (${mapWidth}x${mapHeight})."
+                        } else {
+                            gridDimensionsValidationError = null
+                            onPropertyChanged(
+                                PropertyUpdateAction.UpdateLayerGridSize(
+                                    layerId = layer.id,
+                                    newGridWidth = newGridWidth,
+                                    newGridHeight = newGridHeight
+                                )
+                            )
+                        }
+                    } else {
+                        gridDimensionsValidationError = "Grid dimensions must be positive numbers."
+                    }
+                    focusManager.clearFocus()
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
@@ -181,35 +209,14 @@ fun LayerPropertiesView(
                         onValueChange = { gridWidthInput = it.filter { char -> char.isDigit() } },
                         label = { Text("Width") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = {
-                            val newGridWidth = gridWidthInput.toIntOrNull()
-                            val newGridHeight = gridHeightInput.toIntOrNull()
-                            if (newGridWidth != null && newGridWidth > 0 && newGridHeight != null && newGridHeight > 0) {
-                                val newLayerPixelWidth = newGridWidth * layer.tilePixelWidth
-                                val newLayerPixelHeight = newGridHeight * layer.tilePixelHeight
-                                if ((layer.offsetX + newLayerPixelWidth) > mapWidth || (layer.offsetY + newLayerPixelHeight) > mapHeight) {
-                                    val requiredWidth = layer.offsetX + newLayerPixelWidth
-                                    val requiredHeight = layer.offsetY + newLayerPixelHeight
-                                    gridDimensionsValidationError =
-                                        "Resulting layer size (${requiredWidth}x${requiredHeight}) exceeds map size (${mapWidth}x${mapHeight})."
-                                } else {
-                                    gridDimensionsValidationError = null
-                                    onPropertyChanged(
-                                        PropertyUpdateAction.UpdateLayerGridSize(
-                                            layerId = layer.id,
-                                            newGridWidth = newGridWidth,
-                                            newGridHeight = newGridHeight
-                                        )
-                                    )
-                                }
-                            } else {
-                                gridDimensionsValidationError = "Grid dimensions must be positive numbers."
-                            }
-                            focusManager.clearFocus()
-                        }),
+                        keyboardActions = KeyboardActions(onDone = { updateGridDimensions() }),
                         singleLine = true,
                         isError = gridDimensionsValidationError != null,
-                        modifier = Modifier.weight(1f).padding(end = 4.dp)
+                        modifier = Modifier.weight(1f).padding(end = 4.dp).onFocusChanged {
+                            if (!it.isFocused) {
+                                updateGridDimensions()
+                            }
+                        }
                     )
                     Text("x", modifier = Modifier.padding(horizontal = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(
@@ -217,35 +224,14 @@ fun LayerPropertiesView(
                         onValueChange = { gridHeightInput = it.filter { char -> char.isDigit() } },
                         label = { Text("Height") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = {
-                            val newGridWidth = gridWidthInput.toIntOrNull()
-                            val newGridHeight = gridHeightInput.toIntOrNull()
-                            if (newGridWidth != null && newGridWidth > 0 && newGridHeight != null && newGridHeight > 0) {
-                                val newLayerPixelWidth = newGridWidth * layer.tilePixelWidth
-                                val newLayerPixelHeight = newGridHeight * layer.tilePixelHeight
-                                if ((layer.offsetX + newLayerPixelWidth) > mapWidth || (layer.offsetY + newLayerPixelHeight) > mapHeight) {
-                                    val requiredWidth = layer.offsetX + newLayerPixelWidth
-                                    val requiredHeight = layer.offsetY + newLayerPixelHeight
-                                    gridDimensionsValidationError =
-                                        "Resulting layer size (${requiredWidth}x${requiredHeight}) exceeds map size (${mapWidth}x${mapHeight})."
-                                } else {
-                                    gridDimensionsValidationError = null
-                                    onPropertyChanged(
-                                        PropertyUpdateAction.UpdateLayerGridSize(
-                                            layerId = layer.id,
-                                            newGridWidth = newGridWidth,
-                                            newGridHeight = newGridHeight
-                                        )
-                                    )
-                                }
-                            } else {
-                                gridDimensionsValidationError = "Grid dimensions must be positive numbers."
-                            }
-                            focusManager.clearFocus()
-                        }),
+                        keyboardActions = KeyboardActions(onDone = { updateGridDimensions() }),
                         singleLine = true,
                         isError = gridDimensionsValidationError != null,
-                        modifier = Modifier.weight(1f).padding(start = 4.dp)
+                        modifier = Modifier.weight(1f).padding(start = 4.dp).onFocusChanged {
+                            if (!it.isFocused) {
+                                updateGridDimensions()
+                            }
+                        }
                     )
                 }
                 gridDimensionsValidationError?.let {
@@ -262,6 +248,38 @@ fun LayerPropertiesView(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
                 )
+
+                val updateOffsets = {
+                    val newOffsetX = offsetXInput.toIntOrNull()
+                    val newOffsetY = offsetYInput.toIntOrNull()
+                    val layerPixelWidth = layer.layerGridWidth * layer.tilePixelWidth
+                    val layerPixelHeight = layer.layerGridHeight * layer.tilePixelHeight
+                    when {
+                        newOffsetX == null || newOffsetY == null -> offsetValidationError = "Offsets must be valid integers."
+                        newOffsetX < 0 || newOffsetY < 0 -> offsetValidationError = "Offsets cannot be negative."
+                        (newOffsetX + layerPixelWidth) > mapWidth -> {
+                            val requiredWidth = newOffsetX + layerPixelWidth
+                            offsetValidationError =
+                                "Resulting layer width ($requiredWidth) exceeds map width ($mapWidth)."
+                        }
+                        (newOffsetY + layerPixelHeight) > mapHeight -> {
+                            val requiredHeight = newOffsetY + layerPixelHeight
+                            offsetValidationError =
+                                "Resulting layer height ($requiredHeight) exceeds map height ($mapHeight)."
+                        }
+                        else -> {
+                            offsetValidationError = null
+                            onPropertyChanged(
+                                PropertyUpdateAction.UpdateLayerOffset(
+                                    layerId = layer.id,
+                                    newOffsetX = newOffsetX,
+                                    newOffsetY = newOffsetY
+                                )
+                            )
+                        }
+                    }
+                    focusManager.clearFocus()
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
@@ -271,40 +289,14 @@ fun LayerPropertiesView(
                         onValueChange = { offsetXInput = it.filter { c -> c.isDigit() || c == '-' } },
                         label = { Text("X") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = {
-                            val newOffsetX = offsetXInput.toIntOrNull()
-                            val newOffsetY = offsetYInput.toIntOrNull()
-                            val layerPixelWidth = layer.layerGridWidth * layer.tilePixelWidth
-                            val layerPixelHeight = layer.layerGridHeight * layer.tilePixelHeight
-                            when {
-                                newOffsetX == null || newOffsetY == null -> offsetValidationError = "Offsets must be valid integers."
-                                newOffsetX < 0 || newOffsetY < 0 -> offsetValidationError = "Offsets cannot be negative."
-                                (newOffsetX + layerPixelWidth) > mapWidth -> {
-                                    val requiredWidth = newOffsetX + layerPixelWidth
-                                    offsetValidationError =
-                                        "Resulting layer width ($requiredWidth) exceeds map width ($mapWidth)."
-                                }
-                                (newOffsetY + layerPixelHeight) > mapHeight -> {
-                                    val requiredHeight = newOffsetY + layerPixelHeight
-                                    offsetValidationError =
-                                        "Resulting layer height ($requiredHeight) exceeds map height ($mapHeight)."
-                                }
-                                else -> {
-                                    offsetValidationError = null
-                                    onPropertyChanged(
-                                        PropertyUpdateAction.UpdateLayerOffset(
-                                            layerId = layer.id,
-                                            newOffsetX = newOffsetX,
-                                            newOffsetY = newOffsetY
-                                        )
-                                    )
-                                }
-                            }
-                            focusManager.clearFocus()
-                        }),
+                        keyboardActions = KeyboardActions(onDone = { updateOffsets() }),
                         singleLine = true,
                         isError = offsetValidationError != null,
-                        modifier = Modifier.weight(1f).padding(end = 4.dp)
+                        modifier = Modifier.weight(1f).padding(end = 4.dp).onFocusChanged {
+                            if (!it.isFocused) {
+                                updateOffsets()
+                            }
+                        }
                     )
                     Text("x", modifier = Modifier.padding(horizontal = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(
@@ -312,40 +304,14 @@ fun LayerPropertiesView(
                         onValueChange = { offsetYInput = it.filter { c -> c.isDigit() || c == '-' } },
                         label = { Text("Y") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = {
-                            val newOffsetX = offsetXInput.toIntOrNull()
-                            val newOffsetY = offsetYInput.toIntOrNull()
-                            val layerPixelWidth = layer.layerGridWidth * layer.tilePixelWidth
-                            val layerPixelHeight = layer.layerGridHeight * layer.tilePixelHeight
-                            when {
-                                newOffsetX == null || newOffsetY == null -> offsetValidationError = "Offsets must be valid integers."
-                                newOffsetX < 0 || newOffsetY < 0 -> offsetValidationError = "Offsets cannot be negative."
-                                (newOffsetX + layerPixelWidth) > mapWidth -> {
-                                    val requiredWidth = newOffsetX + layerPixelWidth
-                                    offsetValidationError =
-                                        "Resulting layer width ($requiredWidth) exceeds map width ($mapWidth)."
-                                }
-                                (newOffsetY + layerPixelHeight) > mapHeight -> {
-                                    val requiredHeight = newOffsetY + layerPixelHeight
-                                    offsetValidationError =
-                                        "Resulting layer height ($requiredHeight) exceeds map height ($mapHeight)."
-                                }
-                                else -> {
-                                    offsetValidationError = null
-                                    onPropertyChanged(
-                                        PropertyUpdateAction.UpdateLayerOffset(
-                                            layerId = layer.id,
-                                            newOffsetX = newOffsetX,
-                                            newOffsetY = newOffsetY
-                                        )
-                                    )
-                                }
-                            }
-                            focusManager.clearFocus()
-                        }),
+                        keyboardActions = KeyboardActions(onDone = { updateOffsets() }),
                         singleLine = true,
                         isError = offsetValidationError != null,
-                        modifier = Modifier.weight(1f).padding(start = 4.dp)
+                        modifier = Modifier.weight(1f).padding(start = 4.dp).onFocusChanged {
+                            if (!it.isFocused) {
+                                updateOffsets()
+                            }
+                        }
                     )
                 }
                 offsetValidationError?.let {
@@ -439,7 +405,11 @@ fun LayerPropertiesView(
                         keyboardActions = KeyboardActions(onDone = { updateTileDimensions() }),
                         singleLine = true,
                         isError = tilePixelSizeValidationError != null,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().onFocusChanged {
+                            if (!it.isFocused) {
+                                updateTileDimensions()
+                            }
+                        }
                     )
                 } else { // RECTANGLE
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -451,7 +421,11 @@ fun LayerPropertiesView(
                             keyboardActions = KeyboardActions(onDone = { updateTileDimensions() }),
                             singleLine = true,
                             isError = tilePixelSizeValidationError != null,
-                            modifier = Modifier.weight(1f).padding(end = 4.dp)
+                            modifier = Modifier.weight(1f).padding(end = 4.dp).onFocusChanged {
+                                if (!it.isFocused) {
+                                    updateTileDimensions()
+                                }
+                            }
                         )
                         Text("x", modifier = Modifier.padding(horizontal = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         OutlinedTextField(
@@ -462,7 +436,11 @@ fun LayerPropertiesView(
                             keyboardActions = KeyboardActions(onDone = { updateTileDimensions() }),
                             singleLine = true,
                             isError = tilePixelSizeValidationError != null,
-                            modifier = Modifier.weight(1f).padding(start = 4.dp)
+                            modifier = Modifier.weight(1f).padding(start = 4.dp).onFocusChanged {
+                                if (!it.isFocused) {
+                                    updateTileDimensions()
+                                }
+                            }
                         )
                     }
                 }
@@ -547,4 +525,39 @@ fun LayerPropertiesView(
         //endregion
     }
     //endregion
+}
+
+
+@Preview
+@Composable
+fun LayerPropertiesViewPreview() {
+    MaterialTheme {
+        Surface {
+            Box(modifier = Modifier.width(380.dp).padding(8.dp)) {
+                val sampleLayer = MapLayer(
+                    id = 1,
+                    name = "Ground Layer",
+                    layerGridWidth = 20,
+                    layerGridHeight = 15,
+                    tilePixelWidth = 32,
+                    tilePixelHeight = 32,
+                    tileShape = TileShape.SQUARE,
+                    data = IntArray(20 * 15),
+                    isVisible = true,
+                    opacity = 1.0f,
+                    offsetX = 0,
+                    offsetY = 0,
+                )
+
+                LayerPropertiesView(
+                    layer = sampleLayer,
+                    onPropertyChanged = { action ->
+                        println("Preview action: $action")
+                    },
+                    mapWidth = 800,
+                    mapHeight = 600
+                )
+            }
+        }
+    }
 }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -17,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -26,6 +28,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import org.jetbrains.compose.ui.tooling.preview.Preview
 import org.menagerie.tilemap.model.*
 
 @Composable
@@ -61,7 +64,8 @@ fun TerrainLayoutPanel(
     Column(modifier = modifier.fillMaxSize().padding(8.dp)) {
         Text(
             "Editing Autotile Rules for Terrain: ${terrain.name} (Strategy: ${terrain.autoTileStrategy.name})",
-            style = MaterialTheme.typography.bodyLarge
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(modifier = Modifier.height(8.dp))
 
@@ -279,115 +283,95 @@ private fun DrawScope.drawRuleGrid(
                 drawPath(rightPath, color = highlightColor)
             }
 
-            // Draw inner square lines
+            // Draw dividing lines
+            // Horizontal
             drawLine(lineColor, innerTopLeft, innerTopRight, strokeWidthPx)
+            drawLine(lineColor, innerBottomLeft, innerBottomRight, strokeWidthPx)
+            // Vertical
+            drawLine(lineColor, innerTopLeft, innerBottomLeft, strokeWidthPx)
             drawLine(lineColor, innerTopRight, innerBottomRight, strokeWidthPx)
-            drawLine(lineColor, innerBottomRight, innerBottomLeft, strokeWidthPx)
-            drawLine(lineColor, innerBottomLeft, innerTopLeft, strokeWidthPx)
-
-            // Draw lines from inner square to outer corners
-            drawLine(lineColor, outerTopLeft, innerTopLeft, strokeWidthPx)
-            drawLine(lineColor, outerTopRight, innerTopRight, strokeWidthPx)
-            drawLine(lineColor, outerBottomLeft, innerBottomLeft, strokeWidthPx)
-            drawLine(lineColor, outerBottomRight, innerBottomRight, strokeWidthPx)
         }
         AutotileRulePreset.MATCH_CORNERS -> {
-            val w3 = w / 3f
-            val h3 = h / 3f
-            val centerX = w / 2f
-            val centerY = h / 2f
-
-            // Outer corner and midpoints
-            val outerTopLeftPt = Offset(0f, 0f)
-            val outerTopRightPt = Offset(w, 0f)
-            val outerBottomLeftPt = Offset(0f, h)
-            val outerBottomRightPt = Offset(w, h)
-            val midTopPt = Offset(centerX, 0f)
-            val midBottomPt = Offset(centerX, h)
-            val midLeftPt = Offset(0f, centerY)
-            val midRightPt = Offset(w, centerY)
-            val centerPt = Offset(centerX, centerY)
-
-            // Inner square corners
-            val innerTopLeftPt = Offset(w3, h3)
-            val innerTopRightPt = Offset(2 * w3, h3)
-            val innerBottomLeftPt = Offset(w3, 2 * h3)
-            val innerBottomRightPt = Offset(2 * w3, 2 * h3)
-
-            // Highlight Center Region
-            if (rules.center) {
-                val centerPath = Path().apply {
-                    moveTo(innerTopLeftPt.x, innerTopLeftPt.y)
-                    lineTo(innerTopRightPt.x, innerTopRightPt.y)
-                    lineTo(innerBottomRightPt.x, innerBottomRightPt.y)
-                    lineTo(innerBottomLeftPt.x, innerBottomLeftPt.y)
-                    close()
-                }
-                drawPath(centerPath, color = highlightColor)
+            val w2 = w / 2f
+            val h2 = h / 2f
+            // Highlight Top-Left
+            if(rules.topLeft) {
+                drawRect(highlightColor, Offset(0f, 0f), Size(w2, h2))
+            }
+            // Highlight Top-Right
+            if(rules.topRight) {
+                drawRect(highlightColor, Offset(w2, 0f), Size(w2, h2))
+            }
+            // Highlight Bottom-Left
+            if(rules.bottomLeft) {
+                drawRect(highlightColor, Offset(0f, h2), Size(w2, h2))
+            }
+            // Highlight Bottom-Right
+            if(rules.bottomRight) {
+                drawRect(highlightColor, Offset(w2, h2), Size(w2, h2))
             }
 
-            // Highlight Top-Left Region
-            if (rules.topLeft) {
-                val topLeftPath = Path().apply {
-                    moveTo(outerTopLeftPt.x, outerTopLeftPt.y)
-                    lineTo(midTopPt.x, midTopPt.y)
-                    lineTo(centerPt.x, centerPt.y)
-                    lineTo(midLeftPt.x, midLeftPt.y)
-                    close()
-                }
-                drawPath(topLeftPath, color = highlightColor)
-            }
-
-            // Highlight Top-Right Region
-            if (rules.topRight) {
-                val topRightPath = Path().apply {
-                    moveTo(midTopPt.x, midTopPt.y)
-                    lineTo(outerTopRightPt.x, outerTopRightPt.y)
-                    lineTo(midRightPt.x, midRightPt.y)
-                    lineTo(centerPt.x, centerPt.y)
-                    close()
-                }
-                drawPath(topRightPath, color = highlightColor)
-            }
-
-            // Highlight Bottom-Left Region
-            if (rules.bottomLeft) {
-                val bottomLeftPath = Path().apply {
-                    moveTo(midLeftPt.x, midLeftPt.y)
-                    lineTo(centerPt.x, centerPt.y)
-                    lineTo(midBottomPt.x, midBottomPt.y)
-                    lineTo(outerBottomLeftPt.x, outerBottomLeftPt.y)
-                    close()
-                }
-                drawPath(bottomLeftPath, color = highlightColor)
-            }
-
-            // Highlight Bottom-Right Region
-            if (rules.bottomRight) {
-                val bottomRightPath = Path().apply {
-                    moveTo(centerPt.x, centerPt.y)
-                    lineTo(midRightPt.x, midRightPt.y)
-                    lineTo(outerBottomRightPt.x, outerBottomRightPt.y)
-                    lineTo(midBottomPt.x, midBottomPt.y)
-                    close()
-                }
-                drawPath(bottomRightPath, color = highlightColor)
-            }
-
-            // Draw inner square lines
-            drawLine(lineColor, innerTopLeftPt, innerTopRightPt, strokeWidthPx)
-            drawLine(lineColor, innerTopRightPt, innerBottomRightPt, strokeWidthPx)
-            drawLine(lineColor, innerBottomRightPt, innerBottomLeftPt, strokeWidthPx)
-            drawLine(lineColor, innerBottomLeftPt, innerTopLeftPt, strokeWidthPx)
-
-            // Draw lines from tile center to midpoints of outer edge
-            drawLine(lineColor, centerPt, midTopPt, strokeWidthPx)
-            drawLine(lineColor, centerPt, midBottomPt, strokeWidthPx)
-            drawLine(lineColor, centerPt, midLeftPt, strokeWidthPx)
-            drawLine(lineColor, centerPt, midRightPt, strokeWidthPx)
+            // Draw Lines
+            drawLine(lineColor, Offset(w2, 0f), Offset(w2, h), strokeWidthPx)
+            drawLine(lineColor, Offset(0f, h2), Offset(w, h2), strokeWidthPx)
         }
         AutotileRulePreset.MATCH_NONE -> {
-            // No grid is drawn for MATCH_NONE
+            // Draw nothing special, the tile is just a tile.
+        }
+    }
+
+    // Draw outline after highlights
+    drawRect(
+        color = lineColor,
+        style = Stroke(width = strokeWidthPx)
+    )
+}
+
+//region Preview
+@Preview
+@Composable
+fun TerrainLayoutPanelPreview() {
+    // Create a dummy ImageBitmap for the preview
+    val previewImage = ImageBitmap(64, 64) // 2x2 grid of 32x32 tiles
+
+    val previewTileSet = TileSet(
+        id = 1,
+        name = "Preview TileSet",
+        tileSize = Pair(32, 32),
+        tiles = mapOf(
+            0 to Tile(0),
+            1 to Tile(1),
+            2 to Tile(2),
+            3 to Tile(3)
+        ),
+        sourceImage = previewImage, // Use the dummy image
+        tileShape = TileShape.SQUARE,
+        columns = 2,
+        rows = 2
+    )
+
+    val previewTerrain = Terrain(
+        id = 1,
+        name = "Grass",
+        baseTileSetId = 1,
+        terrainTiles = mapOf(
+            0 to TerrainTile(localId = 0, isActive = true),
+            1 to TerrainTile(localId = 1, isActive = true),
+            2 to TerrainTile(localId = 2, isActive = false),
+            3 to TerrainTile(localId = 3, isActive = true, autotileRules = AutotileRules(center = false))
+        ),
+        autoTileStrategy = AutotileRulePreset.MATCH_BOTH
+    )
+
+    MaterialTheme {
+        Surface {
+            TerrainLayoutPanel(
+                terrain = previewTerrain,
+                baseTileSet = previewTileSet,
+                onToggleAutotileRule = { _, _, _ -> },
+                onUpdateTileTieBreaker = { _, _ -> }
+            )
         }
     }
 }
+//endregion

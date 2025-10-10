@@ -10,23 +10,6 @@ import org.menagerie.tilemap.model.EditorSelection.*
 import androidx.compose.ui.unit.IntSize
 
 
-// This data class might already exist in your model package.
-// If not, it should be defined here or in a shared model location.
-// For now, I'm including it as if it's being defined/moved here for clarity.
-/*
-sealed class PropertyUpdateAction {
-    data class UpdateLayerName(val layerId: Int, val newName: String) : PropertyUpdateAction()
-    data class UpdateLayerVisibility(val layerId: Int, val isVisible: Boolean) : PropertyUpdateAction()
-    // ... other actions from your EditorViewModel ...
-    data class UpdateTileSetName(val tileSetId: Int, val newName: String) : PropertyUpdateAction()
-    data class UpdateTerrainName(val terrainId: Int, val newName: String) : PropertyUpdateAction()
-    data class UpdateDefaultNewTileSetDimensions(val newDefaultWidth: Int, val newDefaultHeight: Int) : PropertyUpdateAction()
-    data class UpdateDefaultNewLayerGridDimensions(val newDefaultGridWidth: Int, val newDefaultGridHeight: Int) : PropertyUpdateAction()
-    data class UpdateLayerTilePixelSize(val layerId: Int, val newTileWidthPx: Int, val newTileHeightPx: Int, val intendedShape: org.menagerie.tilemap.model.TileShape) : PropertyUpdateAction()
-    data class UpdateLayerGridSize(val layerId: Int, val newGridWidth: Int, val newGridHeight: Int) : PropertyUpdateAction()
-    data class UpdateTileSetDimensions(val tileSetId: Int, val newTileWidth: Int, val newTileHeight: Int, val newShape: org.menagerie.tilemap.model.TileShape) : PropertyUpdateAction()
-}
-*/
 
 data class PropertyUpdateResult(
     val updatedTileMap: TileMap,

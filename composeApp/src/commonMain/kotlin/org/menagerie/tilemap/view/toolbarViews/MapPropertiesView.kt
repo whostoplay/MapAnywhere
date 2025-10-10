@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -26,6 +27,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -58,6 +60,7 @@ fun MapPropertiesView(
     var mapWidthInput by remember(tileMap.mapWidth) { mutableStateOf(tileMap.mapWidth.toString()) }
     var mapHeightInput by remember(tileMap.mapHeight) { mutableStateOf(tileMap.mapHeight.toString()) }
     var mapDimValidationError by remember { mutableStateOf<String?>(null) }
+    val focusManager = LocalFocusManager.current
     //endregion
 
     //region FocusRequesters
@@ -111,6 +114,26 @@ fun MapPropertiesView(
         AnimatedVisibility(isDefaultDimSectionExpanded) {
             Column {
                 //region Layer Size
+                val submitDefaultLayerGridDimensions = {
+                    val newGridWidth = defaultLayerGridWidthInput.toIntOrNull()
+                    val newGridHeight = defaultLayerGridHeightInput.toIntOrNull()
+                    if (newGridWidth != null && newGridWidth > 0 && newGridHeight != null && newGridHeight > 0) {
+                        defaultLayerDimValidationError = null
+                        onPropertyChanged(
+                            PropertyUpdateAction.UpdateDefaultNewLayerGridDimensions(
+                                newGridWidth,
+                                newGridHeight
+                            )
+                        )
+                    } else {
+                        var errorMsg = ""
+                        if (newGridWidth == null || newGridWidth <= 0) errorMsg += "Invalid default width. "
+                        if (newGridHeight == null || newGridHeight <= 0) errorMsg += "Invalid default height."
+                        defaultLayerDimValidationError = errorMsg.trim()
+                    }
+                    focusManager.clearFocus()
+                }
+
                 Text(
                     "Default New Layer Grid Size (Tiles):",
                     style = MaterialTheme.typography.labelMedium,
@@ -129,6 +152,7 @@ fun MapPropertiesView(
                         keyboardType = KeyboardType.Number,
                         imeAction = ImeAction.Next
                     ),
+                    keyboardActions = KeyboardActions(onDone = { submitDefaultLayerGridDimensions() }),
                     isError = defaultLayerDimValidationError != null && "width" in defaultLayerDimValidationError!!.lowercase(),
                     modifier = Modifier
                         .padding(vertical = 4.dp)
@@ -139,6 +163,11 @@ fun MapPropertiesView(
                         }
                         .onPreviewKeyEvent { keyEvent ->
                             handleTabNavigation(keyEvent, null, defaultLayerHeightFR)
+                        }
+                        .onFocusChanged {
+                            if (!it.isFocused) {
+                                submitDefaultLayerGridDimensions()
+                            }
                         }
                 )
                 OutlinedTextField(
@@ -153,24 +182,7 @@ fun MapPropertiesView(
                         imeAction = ImeAction.Done
                     ),
                     keyboardActions = KeyboardActions(
-                        onDone = {
-                            val newGridWidth = defaultLayerGridWidthInput.toIntOrNull()
-                            val newGridHeight = defaultLayerGridHeightInput.toIntOrNull()
-                            if (newGridWidth != null && newGridWidth > 0 && newGridHeight != null && newGridHeight > 0) {
-                                defaultLayerDimValidationError = null
-                                onPropertyChanged(
-                                    PropertyUpdateAction.UpdateDefaultNewLayerGridDimensions(
-                                        newGridWidth,
-                                        newGridHeight
-                                    )
-                                )
-                            } else {
-                                var errorMsg = ""
-                                if (newGridWidth == null || newGridWidth <= 0) errorMsg += "Invalid default width. "
-                                if (newGridHeight == null || newGridHeight <= 0) errorMsg += "Invalid default height."
-                                defaultLayerDimValidationError = errorMsg.trim()
-                            }
-                        }
+                        onDone = { submitDefaultLayerGridDimensions() }
                     ),
                     singleLine = true,
                     isError = defaultLayerDimValidationError != null && "height" in defaultLayerDimValidationError!!.lowercase(),
@@ -189,6 +201,11 @@ fun MapPropertiesView(
                                 defaultTileSetWidthFR
                             )
                         }
+                        .onFocusChanged {
+                            if (!it.isFocused) {
+                                submitDefaultLayerGridDimensions()
+                            }
+                        }
                 )
                 defaultLayerDimValidationError?.let {
                     Text(
@@ -203,6 +220,26 @@ fun MapPropertiesView(
                 Spacer(Modifier.size(16.dp))
 
                 //region Tileset Tile Size
+                val submitDefaultTileSetDimensions = {
+                    val newDefaultWidth = defaultTileSetWidthInput.toIntOrNull()
+                    val newDefaultHeight = defaultTileSetHeightInput.toIntOrNull()
+                    if (newDefaultWidth != null && newDefaultWidth > 0 && newDefaultHeight != null && newDefaultHeight > 0) {
+                        defaultTileSetDimValidationError = null
+                        onPropertyChanged(
+                            PropertyUpdateAction.UpdateDefaultNewTileSetDimensions(
+                                newDefaultWidth,
+                                newDefaultHeight
+                            )
+                        )
+                    } else {
+                        var errorMsg = ""
+                        if (newDefaultWidth == null || newDefaultWidth <= 0) errorMsg += "Invalid default width. "
+                        if (newDefaultHeight == null || newDefaultHeight <= 0) errorMsg += "Invalid default height."
+                        defaultTileSetDimValidationError = errorMsg.trim()
+                    }
+                    focusManager.clearFocus()
+                }
+
                 Text(
                     "Default New Tileset Tile Size (Pixels):",
                     style = MaterialTheme.typography.labelMedium,
@@ -221,6 +258,7 @@ fun MapPropertiesView(
                         keyboardType = KeyboardType.Number,
                         imeAction = ImeAction.Next
                     ),
+                    keyboardActions = KeyboardActions(onDone = { submitDefaultTileSetDimensions() }),
                     isError = defaultTileSetDimValidationError != null && "width" in defaultTileSetDimValidationError!!.lowercase(),
                     modifier = Modifier
                         .padding(vertical = 4.dp)
@@ -237,6 +275,11 @@ fun MapPropertiesView(
                                 defaultTileSetHeightFR
                             )
                         }
+                        .onFocusChanged {
+                            if (!it.isFocused) {
+                                submitDefaultTileSetDimensions()
+                            }
+                        }
                 )
                 OutlinedTextField(
                     value = defaultTileSetHeightInput, // Renamed from defaultTileHeightInput
@@ -249,26 +292,7 @@ fun MapPropertiesView(
                         keyboardType = KeyboardType.Number,
                         imeAction = ImeAction.Done
                     ),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            val newDefaultWidth = defaultTileSetWidthInput.toIntOrNull()
-                            val newDefaultHeight = defaultTileSetHeightInput.toIntOrNull()
-                            if (newDefaultWidth != null && newDefaultWidth > 0 && newDefaultHeight != null && newDefaultHeight > 0) {
-                                defaultTileSetDimValidationError = null
-                                onPropertyChanged(
-                                    PropertyUpdateAction.UpdateDefaultNewTileSetDimensions(
-                                        newDefaultWidth,
-                                        newDefaultHeight
-                                    )
-                                )
-                            } else {
-                                var errorMsg = ""
-                                if (newDefaultWidth == null || newDefaultWidth <= 0) errorMsg += "Invalid default width. "
-                                if (newDefaultHeight == null || newDefaultHeight <= 0) errorMsg += "Invalid default height."
-                                defaultTileSetDimValidationError = errorMsg.trim()
-                            }
-                        }
-                    ),
+                    keyboardActions = KeyboardActions(onDone = { submitDefaultTileSetDimensions() }),
                     singleLine = true,
                     isError = defaultTileSetDimValidationError != null && "height" in defaultTileSetDimValidationError!!.lowercase(),
                     modifier = Modifier
@@ -281,6 +305,11 @@ fun MapPropertiesView(
                         }
                         .onPreviewKeyEvent { keyEvent ->
                             handleTabNavigation(keyEvent, defaultTileSetWidthFR, mapWidthFR)
+                        }
+                        .onFocusChanged {
+                            if (!it.isFocused) {
+                                submitDefaultTileSetDimensions()
+                            }
                         }
                 )
                 defaultTileSetDimValidationError?.let {
@@ -335,8 +364,27 @@ fun MapPropertiesView(
 
 
         //region Map Canvas Dimensions
+        val submitMapDimensions = {
+            val newWidth = mapWidthInput.toIntOrNull()
+            val newHeight = mapHeightInput.toIntOrNull()
+            if (newWidth != null && newWidth > 0 && newHeight != null && newHeight > 0) {
+                mapDimValidationError = null
+                onPropertyChanged(
+                    PropertyUpdateAction.ResizeMap(
+                        newHeight,
+                        newWidth,
+                    )
+                )
+            } else {
+                var errorMsg = ""
+                if (newWidth == null || newWidth <= 0) errorMsg += "Invalid width. "
+                if (newHeight == null || newHeight <= 0) errorMsg += "Invalid height."
+                mapDimValidationError = errorMsg.trim()
+            }
+            focusManager.clearFocus()
+        }
 
-        var isPropertiesExpanded by remember {mutableStateOf(true)}
+        var isPropertiesExpanded by remember { mutableStateOf(true) }
 
         Row(
             modifier = Modifier.fillMaxWidth().clickable { isPropertiesExpanded = !isPropertiesExpanded },
@@ -382,6 +430,7 @@ fun MapPropertiesView(
                         keyboardType = KeyboardType.Number,
                         imeAction = ImeAction.Next
                     ),
+                    keyboardActions = KeyboardActions(onDone = { submitMapDimensions() }),
                     isError = mapDimValidationError != null && "width" in mapDimValidationError!!.lowercase(),
                     modifier = Modifier
                         .padding(vertical = 4.dp)
@@ -393,6 +442,11 @@ fun MapPropertiesView(
                         }
                         .onPreviewKeyEvent { keyEvent ->
                             handleTabNavigation(keyEvent, defaultTileSetHeightFR, mapHeightFR)
+                        }
+                        .onFocusChanged {
+                            if (!it.isFocused) {
+                                submitMapDimensions()
+                            }
                         }
                 )
 
@@ -407,26 +461,7 @@ fun MapPropertiesView(
                         keyboardType = KeyboardType.Number,
                         imeAction = ImeAction.Done
                     ),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            val newWidth = mapWidthInput.toIntOrNull()
-                            val newHeight = mapHeightInput.toIntOrNull()
-                            if (newWidth != null && newWidth > 0 && newHeight != null && newHeight > 0) {
-                                mapDimValidationError = null
-                                onPropertyChanged(
-                                    PropertyUpdateAction.ResizeMap(
-                                        newHeight,
-                                        newWidth,
-                                    )
-                                )
-                            } else {
-                                var errorMsg = ""
-                                if (newWidth == null || newWidth <= 0) errorMsg += "Invalid width. "
-                                if (newHeight == null || newHeight <= 0) errorMsg += "Invalid height."
-                                mapDimValidationError = errorMsg.trim()
-                            }
-                        }
-                    ),
+                    keyboardActions = KeyboardActions(onDone = { submitMapDimensions() }),
                     singleLine = true,
                     isError = mapDimValidationError != null && "height" in mapDimValidationError!!.lowercase(),
                     modifier = Modifier
@@ -438,6 +473,11 @@ fun MapPropertiesView(
                         }
                         .onPreviewKeyEvent { keyEvent ->
                             handleTabNavigation(keyEvent, mapWidthFR, null) // Next target TBD
+                        }
+                        .onFocusChanged {
+                            if (!it.isFocused) {
+                                submitMapDimensions()
+                            }
                         }
                 )
                 mapDimValidationError?.let {
@@ -453,7 +493,7 @@ fun MapPropertiesView(
         //endregion
 
         //region Metadata
-        var isMetadataExpanded by remember {mutableStateOf(true)}
+        var isMetadataExpanded by remember { mutableStateOf(true) }
 
         Row(
             modifier = Modifier.fillMaxWidth().clickable { isMetadataExpanded = !isMetadataExpanded },
